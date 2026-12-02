@@ -1,4 +1,17 @@
 import '@testing-library/jest-dom';
+import { toBeEnabled as jestDomToBeEnabled } from '@testing-library/jest-dom/matchers';
+
+// A stored node stays enabled after the page removes it. Re-query instead.
+expect.extend({
+  toBeEnabled(element) {
+    if (element instanceof Element && !element.isConnected) {
+      throw new Error(
+        'toBeEnabled received an element that is not in the document. Re-query it after the update. A stored ref stays enabled after the control is removed.',
+      );
+    }
+    return jestDomToBeEnabled.call(this, element);
+  },
+});
 
 // Mock Next.js router
 jest.mock('next/router', () => ({

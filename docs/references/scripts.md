@@ -46,6 +46,14 @@ This repository includes a small set of scripts focused on internationalization 
 - scripts/check_backend_hardcoded_cn.py
   - Fails if Chinese (CJK) characters are found hardcoded in backend Python. All user‑facing text must use i18n keys.
 
+- scripts/check_weak_test_shapes.py
+  - Refines the existing frontend test gate. It is not a new CI system.
+  - Fails when a layout, swipe, or Escape test still passes while the behavior
+    it names is broken or missing. Fixture pairs under
+    `scripts/testdata/weak_test_shapes/` prove each shape.
+  - Runs in lefthook and in the Static Checks workflow:
+    `python scripts/check_weak_test_shapes.py`.
+
 - scripts/check_uow_commit_sites.py
   - Ratchet for the backend unit-of-work migration (`src/api/flaskr/dao/uow.py`): counts `db.session.commit()` call sites under `src/api/flaskr/` outside `dao/` and compares them with `docs/generated/uow-commit-baseline.json`.
   - Fails when any file gains call sites, and also when sites disappear without shrinking the baseline; run with `--update` after a migration so the baseline only ratchets down.
