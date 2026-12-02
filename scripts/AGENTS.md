@@ -75,6 +75,10 @@ under `scripts/`, including translation utilities and AI-doc tooling.
 
 ## Tests
 
+| Rule | Enforcement |
+| --- | --- |
+| Place Python script regression suites under `scripts/` and name them `test_*.py`. | From the repository root, `python -m pytest -q scripts` discovers both pytest functions and unittest cases. Static Checks runs the same command. |
+
 - Run the nearest checker after changing any generator or maintenance script.
 - Run `python scripts/check_architecture_boundaries.py --run-fixture-tests`
   after changing the boundary checker or its fixture inventory.

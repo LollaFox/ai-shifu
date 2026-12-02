@@ -1,4 +1,4 @@
-# ruff: noqa: INP001, PT027 -- Standalone tests retain stdlib unittest exception contexts for the CI runner.
+# ruff: noqa: INP001, PT027 -- Standalone tests use stdlib unittest exception contexts.
 """Exercise the PR-first release contract with real Git, never remote writes."""
 
 from __future__ import annotations
@@ -7,7 +7,6 @@ import io
 import json
 import os
 import runpy
-import shlex
 import subprocess
 import sys
 import tempfile
@@ -771,20 +770,12 @@ class ReleaseFixture(unittest.TestCase):
         static = yaml.safe_load(
             (ROOT / ".github/workflows/repo-harness.yml").read_text()
         )
-        discovered = set()
-        for job in static["jobs"].values():
-            for static_step in job["steps"]:
-                for command in static_step.get("run", "").splitlines():
-                    if "unittest" not in command:
-                        continue
-                    arguments = shlex.split(command)
-                    if arguments[1:4] != ["-m", "unittest", "discover"]:
-                        continue
-                    directory = ROOT / arguments[arguments.index("-s") + 1]
-                    pattern = arguments[arguments.index("-p") + 1]
-                    discovered.update(path.name for path in directory.glob(pattern))
-        expected = {path.name for path in (ROOT / "scripts").glob("test_release_*.py")}
-        assert expected <= discovered
+        assert any(
+            step.get("run") == "python -m pytest -q scripts"
+            for step in static["jobs"]["static-checks"]["steps"]
+        ), (
+            "Run directory-wide script discovery in Static Checks to cover release suites."
+        )
         output = self.root / "published-output"
         event = self.root / "published.json"
         event.write_text(
