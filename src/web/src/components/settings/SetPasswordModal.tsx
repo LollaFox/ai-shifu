@@ -65,8 +65,10 @@ export const SetPasswordModal = ({
   const [countdown, setCountdown] = useState(0);
   const [isSending, setIsSending] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [passwordError, setPasswordError] = useState('');
-  const [confirmError, setConfirmError] = useState('');
+  const [passwordErrorKey, setPasswordErrorKey] = useState<I18nKey | null>(
+    null,
+  );
+  const [confirmErrorKey, setConfirmErrorKey] = useState<I18nKey | null>(null);
   const [captchaErrorKey, setCaptchaErrorKey] = useState<I18nKey | null>(null);
   const captchaError = captchaErrorKey ? t(captchaErrorKey) : undefined;
   const previousCountdownRef = useRef(0);
@@ -89,8 +91,8 @@ export const SetPasswordModal = ({
     setCountdown(0);
     setIsSending(false);
     setIsSubmitting(false);
-    setPasswordError('');
-    setConfirmError('');
+    setPasswordErrorKey(null);
+    setConfirmErrorKey(null);
     setCaptchaErrorKey(null);
   }, [open]);
 
@@ -127,44 +129,41 @@ export const SetPasswordModal = ({
     previousCountdownRef.current = countdown;
   }, [activeMethod, countdown, open, refreshCaptcha]);
 
-  const validatePassword = useCallback(
-    (value: string) => {
-      if (!value) {
-        setPasswordError(t('module.auth.passwordEmpty'));
-        return false;
-      }
-      if (value.length < 8) {
-        setPasswordError(t('module.auth.passwordTooShort'));
-        return false;
-      }
-      if (!/[a-zA-Z]/.test(value)) {
-        setPasswordError(t('module.auth.passwordNeedsLetter'));
-        return false;
-      }
-      if (!/[0-9]/.test(value)) {
-        setPasswordError(t('module.auth.passwordNeedsDigit'));
-        return false;
-      }
-      setPasswordError('');
-      return true;
-    },
-    [t],
-  );
+  const validatePassword = useCallback((value: string) => {
+    if (!value) {
+      setPasswordErrorKey('module.auth.passwordEmpty');
+      return false;
+    }
+    if (value.length < 8) {
+      setPasswordErrorKey('module.auth.passwordTooShort');
+      return false;
+    }
+    if (!/[a-zA-Z]/.test(value)) {
+      setPasswordErrorKey('module.auth.passwordNeedsLetter');
+      return false;
+    }
+    if (!/[0-9]/.test(value)) {
+      setPasswordErrorKey('module.auth.passwordNeedsDigit');
+      return false;
+    }
+    setPasswordErrorKey(null);
+    return true;
+  }, []);
 
   const validateConfirmPassword = useCallback(
     (password: string, value: string) => {
       if (!value) {
-        setConfirmError(t('module.settings.confirmPasswordEmpty'));
+        setConfirmErrorKey('module.settings.confirmPasswordEmpty');
         return false;
       }
       if (password !== value) {
-        setConfirmError(t('module.settings.passwordMismatch'));
+        setConfirmErrorKey('module.settings.passwordMismatch');
         return false;
       }
-      setConfirmError('');
+      setConfirmErrorKey(null);
       return true;
     },
-    [t],
+    [],
   );
 
   const handleSendCode = useCallback(async () => {
@@ -428,7 +427,7 @@ export const SetPasswordModal = ({
             onChange={event => {
               const value = event.target.value;
               setNewPassword(value);
-              if (passwordError) {
+              if (passwordErrorKey) {
                 validatePassword(value);
               }
               if (confirmPassword) {
@@ -436,11 +435,11 @@ export const SetPasswordModal = ({
               }
             }}
             autoComplete='new-password'
-            className={cn(passwordError && 'border-destructive')}
+            className={cn(passwordErrorKey && 'border-destructive')}
             disabled={isSubmitting}
           />
-          {passwordError ? (
-            <p className='text-sm text-destructive'>{passwordError}</p>
+          {passwordErrorKey ? (
+            <p className='text-sm text-destructive'>{t(passwordErrorKey)}</p>
           ) : null}
         </div>
 
@@ -455,16 +454,16 @@ export const SetPasswordModal = ({
             onChange={event => {
               const value = event.target.value;
               setConfirmPassword(value);
-              if (confirmError) {
+              if (confirmErrorKey) {
                 validateConfirmPassword(newPassword, value);
               }
             }}
             autoComplete='new-password'
-            className={cn(confirmError && 'border-destructive')}
+            className={cn(confirmErrorKey && 'border-destructive')}
             disabled={isSubmitting}
           />
-          {confirmError ? (
-            <p className='text-sm text-destructive'>{confirmError}</p>
+          {confirmErrorKey ? (
+            <p className='text-sm text-destructive'>{t(confirmErrorKey)}</p>
           ) : null}
         </div>
       </div>

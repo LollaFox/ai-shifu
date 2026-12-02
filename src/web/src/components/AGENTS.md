@@ -25,6 +25,12 @@ the root and `src/web/AGENTS.md`; the constraints below are local.
 - Do not copy interaction or streaming behavior between components when an
   existing shared component or skill already describes it.
 
+## Rule enforcement
+
+| Rule                                                                                                               | Enforcement                                                                                                                                                       |
+| ------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| For sign-in and Set Password, retain local validation errors as translation keys and translate them during render. | `I18nKey`-typed error state rejects translated strings. [Mounted form tests](auth/validation-language.test.tsx) switch language with invalid input still present. |
+
 ## Tests
 
 `cd src/web && npm run test -- src/components/`

@@ -7,8 +7,11 @@ import {
 } from '@testing-library/react';
 import i18n from '@/i18n';
 import apiService from '@/api';
+import SetPasswordModal from '../settings/SetPasswordModal';
 import { I18nextProvider } from 'react-i18next';
 import english from '../../../../i18n/en-US/modules/auth.json';
+import englishSettings from '../../../../i18n/en-US/modules/settings.json';
+import frenchSettings from '../../../../i18n/fr-FR/modules/settings.json';
 import englishUser from '../../../../i18n/en-US/modules/backend/user.json';
 import frenchUser from '../../../../i18n/fr-FR/modules/backend/user.json';
 import french from '../../../../i18n/fr-FR/modules/auth.json';
@@ -28,6 +31,7 @@ jest.mock('@/hooks/use-tracking', () => ({
 }));
 jest.mock('@/store', () => {
   const state = {
+    userInfo: { email: 'learner@example.com' },
     login: jest.fn(),
     logout: jest.fn(),
     getToken: jest.fn(() => ''),
@@ -60,13 +64,13 @@ beforeAll(async () => {
     resources: {
       'en-US': {
         translation: {
-          module: { auth: english },
+          module: { auth: english, settings: englishSettings },
           server: { user: englishUser.__flat__ },
         },
       },
       'fr-FR': {
         translation: {
-          module: { auth: french },
+          module: { auth: french, settings: frenchSettings },
           server: { user: frenchUser.__flat__ },
         },
       },
@@ -211,3 +215,47 @@ it.each([
     expect(screen.queryByText(english[errorKey])).not.toBeInTheDocument();
   },
 );
+
+it('updates both Set Password errors in the open dialog and keeps the entered values', async () => {
+  render(
+    <I18nextProvider i18n={i18n}>
+      <SetPasswordModal
+        open
+        onClose={jest.fn()}
+      />
+    </I18nextProvider>,
+  );
+  const dialog = screen.getByRole('dialog');
+  const code = screen.getByLabelText(englishSettings.verificationCode);
+  const password = screen.getByLabelText(englishSettings.newPassword);
+  const confirmation = screen.getByLabelText(englishSettings.confirmPassword);
+  fireEvent.change(code, { target: { value: '2468' } });
+  fireEvent.change(password, { target: { value: 'short' } });
+  fireEvent.change(confirmation, { target: { value: 'different' } });
+  fireEvent.click(
+    screen.getByRole('button', { name: englishSettings.setPassword }),
+  );
+  expect(screen.getByText(english.passwordTooShort)).toBeVisible();
+  expect(screen.getByText(englishSettings.passwordMismatch)).toBeVisible();
+
+  await act(async () => {
+    await i18n.changeLanguage('fr-FR');
+  });
+
+  expect(screen.getByRole('dialog')).toBe(dialog);
+  expect(screen.getByLabelText(frenchSettings.verificationCode)).toHaveValue(
+    '2468',
+  );
+  expect(screen.getByLabelText(frenchSettings.newPassword)).toHaveValue(
+    'short',
+  );
+  expect(screen.getByLabelText(frenchSettings.confirmPassword)).toHaveValue(
+    'different',
+  );
+  expect(screen.getByText(french.passwordTooShort)).toBeVisible();
+  expect(screen.getByText(frenchSettings.passwordMismatch)).toBeVisible();
+  expect(screen.queryByText(english.passwordTooShort)).not.toBeInTheDocument();
+  expect(
+    screen.queryByText(englishSettings.passwordMismatch),
+  ).not.toBeInTheDocument();
+});
