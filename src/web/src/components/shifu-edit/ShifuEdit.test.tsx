@@ -1842,6 +1842,14 @@ describe('ShifuEdit draft conflict checks', () => {
     expect(transcript.scrollTop).toBe(320);
     expect(transcript).toHaveTextContent(transcriptHeading);
 
+    // A renderer can finish inserting a clip without rerendering ContentBlock.
+    const lateFrame = document.createElement('iframe');
+    lateFrame.dataset.tag = 'video';
+    lateFrame.src = externalSrc;
+    external.after(lateFrame);
+    await Promise.resolve();
+    expect(lateFrame).toHaveAttribute('src', 'about:blank');
+
     fireEvent.click(
       screen.getByRole('button', { name: 'module.shifu.previewArea.open' }),
     );
@@ -1851,6 +1859,7 @@ describe('ShifuEdit draft conflict checks', () => {
     expect(transcript.scrollTop).toBe(320);
     expect(transcript).toHaveTextContent(transcriptHeading);
     expect(external.getAttribute('src')).toBe(restoredExternalSrc);
+    expect(lateFrame).toHaveAttribute('src', externalSrc);
     expect(mockStartDebugRun).toHaveBeenCalledTimes(1);
   });
 

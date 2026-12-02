@@ -11,6 +11,7 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/Card';
+import { RetainedPanel } from '@/components/ui/RetainedPanel';
 import { PhoneLogin } from '@/components/auth/PhoneLogin';
 import { EmailLogin } from '@/components/auth/EmailLogin';
 import { FeedbackForm } from '@/components/auth/FeedbackForm';
@@ -353,17 +354,12 @@ export default function AuthPage() {
   const isPasswordEmailOnly =
     isPasswordEnabled && !isPhoneEnabled && (isEmailEnabled || isGoogleEnabled);
 
-  const isPhoneFormActive =
-    authMode === 'login' &&
-    (availableMethods.length === 1 || loginMethod === 'phone');
-
   const renderLoginContent = useCallback(
     (method: LoginMethod) => {
       switch (method) {
         case 'phone':
           return (
             <PhoneLogin
-              isActive={isPhoneFormActive}
               onLoginSuccess={handleAuthSuccess}
               loginContext={loginContext}
               courseId={courseIdFromRedirect || undefined}
@@ -407,7 +403,6 @@ export default function AuthPage() {
       }
     },
     [
-      isPhoneFormActive,
       handleAuthSuccess,
       handleGoogleSignIn,
       googleTermsAccepted,
@@ -503,9 +498,9 @@ export default function AuthPage() {
             </CardHeader>
 
             <CardContent>
-              <div
+              <RetainedPanel
                 className='space-y-6'
-                hidden={authMode === 'feedback'}
+                active={authMode === 'login'}
               >
                 {availableMethods.length > 0 ? (
                   shouldShowTabs ? (
@@ -559,7 +554,7 @@ export default function AuthPage() {
                     {t('module.auth.noLoginMethods')}
                   </p>
                 )}
-              </div>
+              </RetainedPanel>
 
               {authMode === 'feedback' && (
                 <FeedbackForm onComplete={handleBackToLogin} />

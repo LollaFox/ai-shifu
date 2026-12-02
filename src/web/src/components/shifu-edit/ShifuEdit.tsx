@@ -46,6 +46,7 @@ import {
   MdflowHistoryVersionDetail,
 } from '@/types/shifu';
 import ChapterSettingsDialog from '@/components/chapter-setting';
+import { RetainedPanel } from '@/components/ui/RetainedPanel';
 import DebugPanel from '@/components/lesson-debug';
 import { useDebugSession } from '@/components/lesson-debug/use-debug-session';
 import { OnboardingOverlay } from '@/components/onboarding/OnboardingOverlay';
@@ -2001,19 +2002,16 @@ const ScriptEditor = ({
           </div>
           {creditInsufficientAudience !== null &&
           (isDebugPanelOpen || debugItems.length > 0) ? (
-            <div
-              aria-hidden={!isDebugPanelOpen}
-              className={cn(
-                'flex-1 overflow-auto pt-5 px-6 pb-10 pl-0',
-                !isDebugPanelOpen && 'invisible pointer-events-none',
-              )}
+            <RetainedPanel
+              active={isDebugPanelOpen}
+              preserveLayout
+              className='flex-1 overflow-auto pt-5 px-6 pb-10 pl-0'
             >
               <div className='h-full'>
                 <DebugPanel
                   isLoading={debugLoading}
                   errorMessage={debugErrorMessage || undefined}
                   items={debugItems}
-                  playbackActive={isDebugPanelOpen}
                   creditInsufficientAudience={creditInsufficientAudience}
                   variableValues={mergedDebugVariableValues}
                   hiddenVariableKeys={hiddenVariables}
@@ -2047,7 +2045,7 @@ const ScriptEditor = ({
                   }
                 />
               </div>
-            </div>
+            </RetainedPanel>
           ) : null}
         </div>
 

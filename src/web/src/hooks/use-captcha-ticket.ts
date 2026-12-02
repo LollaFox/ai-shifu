@@ -94,6 +94,7 @@ export function useCaptchaTicket(enabled = true) {
     async (
       onRejected?: (key: CaptchaErrorKey) => void,
       onNetworkFailure?: () => void,
+      isCurrentVisit?: () => boolean,
     ): Promise<string | null> => {
       if (!captchaId || !captchaCode.trim()) {
         const message = t('module.auth.captchaRequired');
@@ -117,6 +118,7 @@ export function useCaptchaTicket(enabled = true) {
         );
         return unwrapApiPayload<CaptchaTicket>(response).captcha_ticket;
       } catch (error) {
+        if (isCurrentVisit && !isCurrentVisit()) return null;
         const code =
           error instanceof Error && 'code' in error ? error.code : undefined;
         if (code === CAPTCHA_INCORRECT || code === CAPTCHA_EXPIRED) {

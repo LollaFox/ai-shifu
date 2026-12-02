@@ -6,6 +6,7 @@ import {
   waitFor,
 } from '@testing-library/react';
 
+import { RetainedPanel } from '@/components/ui/RetainedPanel';
 import { PhoneLogin } from './PhoneLogin';
 import { VerificationCodeLogin } from './VerificationCodeLogin';
 import apiService from '@/api';
@@ -384,7 +385,9 @@ describe('PhoneLogin captcha flow', () => {
         />
       );
       const { sendCode, rerender, unmount } =
-        await submitCaptchaWithNetworkFailure(smsForm);
+        await submitCaptchaWithNetworkFailure(
+          <RetainedPanel active>{smsForm}</RetainedPanel>,
+        );
       let finishRetry!: () => void;
       (apiService.verifyCaptcha as jest.Mock).mockImplementationOnce(
         () =>
@@ -399,26 +402,55 @@ describe('PhoneLogin captcha flow', () => {
         unmount();
       } else if (leave === 'switch away and back') {
         rerender(
-          <VerificationCodeLogin
-            mode='email'
-            onLoginSuccess={onLoginSuccess}
-          />,
+          <RetainedPanel active>
+            <VerificationCodeLogin
+              mode='email'
+              onLoginSuccess={onLoginSuccess}
+            />
+          </RetainedPanel>,
         );
-        rerender(smsForm);
+        rerender(<RetainedPanel active>{smsForm}</RetainedPanel>);
       } else {
-        rerender(
-          <VerificationCodeLogin
-            mode='phone'
-            isActive={false}
-            onLoginSuccess={onLoginSuccess}
-          />,
-        );
-        if (leave === 'return from feedback') rerender(smsForm);
+        rerender(<RetainedPanel active={false}>{smsForm}</RetainedPanel>);
+        if (leave === 'return from feedback')
+          rerender(<RetainedPanel active>{smsForm}</RetainedPanel>);
       }
       await act(async () => finishRetry());
       expect(mockTrackEvent).not.toHaveBeenCalled();
+      expect(apiService.sendSmsCode).not.toHaveBeenCalled();
     },
   );
+
+  test('a rejected retry from the previous visit preserves the returned form', async () => {
+    const form = <PhoneLogin onLoginSuccess={jest.fn()} />;
+    const { captcha, sendCode, rerender } =
+      await submitCaptchaWithNetworkFailure(
+        <RetainedPanel active>{form}</RetainedPanel>,
+      );
+    let rejectRetry!: (reason: Error) => void;
+    (apiService.verifyCaptcha as jest.Mock).mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          rejectRetry = reject;
+        }),
+    );
+    fireEvent.click(sendCode);
+    rerender(<RetainedPanel active={false}>{form}</RetainedPanel>);
+    rerender(<RetainedPanel active>{form}</RetainedPanel>);
+    mockToast.mockClear();
+    await act(async () =>
+      rejectRetry(Object.assign(new Error('Expired'), { code: 1010 })),
+    );
+
+    expect(captcha).toHaveValue('0000');
+    expect(mockToast).not.toHaveBeenCalled();
+    expect(apiService.getCaptcha).toHaveBeenCalledTimes(1);
+    fireEvent.click(sendCode);
+    await waitFor(() =>
+      expect(apiService.sendSmsCode).toHaveBeenCalledTimes(1),
+    );
+    expect(mockTrackEvent).not.toHaveBeenCalled();
+  });
 
   test('records a failed retry when the retained CAPTCHA expires', async () => {
     const { captcha, sendCode } = await submitCaptchaWithNetworkFailure();

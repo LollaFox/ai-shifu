@@ -16,6 +16,7 @@ import { Loader2 } from 'lucide-react';
 import type { UserInfo } from '@/types';
 import { ImageCaptchaInput } from '@/components/auth/ImageCaptchaInput';
 import { TermsConfirmDialog } from '@/components/auth/TermsConfirmDialog';
+import { usePanelActive } from '@/components/ui/RetainedPanel';
 import { TermsCheckbox } from '@/components/TermsCheckbox';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
@@ -38,7 +39,6 @@ const CHINA_CALLING_CODE = '+86';
 
 type VerificationCodeLoginProps = {
   mode: LoginIdentifierType;
-  isActive?: boolean;
   onLoginSuccess: (userInfo: UserInfo) => void;
   loginContext?: string;
   courseId?: string;
@@ -67,12 +67,12 @@ const normalizeVerificationCode = (rawValue: string): string => {
 
 export function VerificationCodeLogin({
   mode,
-  isActive = true,
   onLoginSuccess,
   loginContext,
   courseId,
   referralMetadata,
 }: VerificationCodeLoginProps) {
+  const isActive = usePanelActive();
   const isPhone = mode === 'phone';
   const showCallingCode =
     isPhone && (i18n.resolvedLanguage ?? i18n.language) !== 'zh-CN';
@@ -236,6 +236,8 @@ export function VerificationCodeLogin({
       let result: { rateLimited: boolean };
       if (isPhone) {
         const formVisit = captchaRetryState.current;
+        if (!isActive) return;
+        const isCurrentVisit = () => captchaRetryState.current === formVisit;
         const isNetworkRetry = formVisit.pending;
         formVisit.pending = false;
         const captchaTicket = await verifyCaptcha(
@@ -246,8 +248,10 @@ export function VerificationCodeLogin({
           () => {
             formVisit.pending = true;
           },
+          isCurrentVisit,
         );
-        if (isNetworkRetry && captchaRetryState.current === formVisit) {
+        if (!isCurrentVisit()) return;
+        if (isNetworkRetry) {
           void trackEvent('learner_sms_captcha_retry_result', {
             outcome: captchaTicket ? 'success' : 'failed',
           });
