@@ -101,14 +101,14 @@ hard frontend constraints close to `src/web/`.
   is the Static Checks command. It fails when a test still passes while the
   behavior it names is broken or missing.
 
-| Weak shape | What rejects it |
-| --- | --- |
-| One-sided margin, so overflow still passes | `expectMarginWithin` / `expectBoxInsideParent` and the checker |
-| Same-line check that skips each control's vertical position | `expectSameHorizontalLine` and the checker |
-| Test-authored `@container (...)` CSS | the checker |
-| Swipe test without pointer down, move, and up | `performSwipe` and the checker |
-| Escape after the test moves focus | the checker |
-| `toBeEnabled` on a removed node | Jest matcher in `jest.setup.js` |
+| Weak shape                                                  | What rejects it                                                |
+| ----------------------------------------------------------- | -------------------------------------------------------------- |
+| One-sided margin, so overflow still passes                  | `expectMarginWithin` / `expectBoxInsideParent` and the checker |
+| Same-line check that skips each control's vertical position | `expectSameHorizontalLine` and the checker                     |
+| Test-authored `@container (...)` CSS                        | the checker                                                    |
+| Swipe test without pointer down, move, and up               | `performSwipe` and the checker                                 |
+| Escape after the test moves focus                           | the checker                                                    |
+| `toBeEnabled` on a removed node                             | Jest matcher in `jest.setup.js`                                |
 
 - For each new or changed Umami event, assert the exact event name and allowlisted
   payload, sensitive-field absence, trigger timing, eligibility and deduplication,
