@@ -58,6 +58,10 @@ under `scripts/`, including translation utilities and AI-doc tooling.
   knowledge metadata, and generated-file model after doc-tooling changes.
 - `python scripts/check_architecture_boundaries.py` validates the committed
   frontend/backend boundary baseline and fixture coverage.
+- `python scripts/check_weak_test_shapes.py` refines the existing frontend
+  test gate. It rejects the known weak layout, swipe, and Escape shapes and
+  proves those shapes fail on the fixtures under
+  `scripts/testdata/weak_test_shapes/`. Static Checks runs this same command.
 
 - `python scripts/build_repo_knowledge_index.py` regenerates the knowledge
   indexes, generated document inventory, and ignored harness health snapshot.
