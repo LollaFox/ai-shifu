@@ -6,6 +6,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { ToastAction } from '@/components/ui/Toast';
 import { Toaster } from '@/components/ui/Toaster';
 import { toast, toastOnce } from './use-toast';
@@ -146,48 +147,31 @@ describe('toast duration', () => {
     expect(second).not.toBeInTheDocument();
   });
 
-  it('keeps a validation toast open while a swipe crosses its timeout', () => {
-    const originalPointerEvent = window.PointerEvent;
-    // jsdom pointer events omit coordinates, so the swipe release never starts.
-    class SwipePointerEvent extends MouseEvent {
-      pointerId: number;
-      pointerType: string;
-      constructor(type: string, init: PointerEventInit = {}) {
-        super(type, init);
-        this.pointerId = init.pointerId ?? 1;
-        this.pointerType = init.pointerType ?? 'mouse';
-      }
-    }
-    window.PointerEvent =
-      SwipePointerEvent as unknown as typeof window.PointerEvent;
-    Element.prototype.setPointerCapture ??= () => undefined;
-    Element.prototype.releasePointerCapture ??= () => undefined;
-    Element.prototype.hasPointerCapture ??= () => false;
-    try {
-      render(<Toaster />);
-      act(() => {
-        toast({ title: 'Image code expired', variant: 'validation' });
-      });
-      const notice = within(screen.getByRole('list')).getByRole('status');
-      const pointer = {
-        button: 0,
-        buttons: 1,
-        pointerId: 1,
-        pointerType: 'mouse' as const,
-        clientY: 0,
-      };
-      act(() => jest.advanceTimersByTime(3000));
-      fireEvent.pointerDown(notice, { ...pointer, clientX: 0 });
-      fireEvent.pointerMove(notice, { ...pointer, clientX: 20 });
-      act(() => jest.advanceTimersByTime(2000));
-      expect(notice).toBeInTheDocument();
-      fireEvent.pointerMove(notice, { ...pointer, clientX: 80 });
-      fireEvent.pointerUp(notice, { ...pointer, clientX: 80 });
-      expect(notice.style.getPropertyValue('--swipe-remaining')).toMatch(/px$/);
-      expect(notice.style.getPropertyValue('--swipe-duration')).toMatch(/ms$/);
-    } finally {
-      window.PointerEvent = originalPointerEvent;
-    }
+  it('keeps a validation toast open past its timeout until the swipe is released', async () => {
+    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+    render(<Toaster />);
+    act(() => {
+      toast({ title: 'Image code expired', variant: 'validation' });
+    });
+    const notice = within(screen.getByRole('list')).getByRole('status');
+    // jsdom has no pointer capture. The whole drag stays on this toast.
+    notice.setPointerCapture = () => {};
+    notice.hasPointerCapture = () => false;
+
+    act(() => jest.advanceTimersByTime(3000));
+    await user.pointer([
+      { target: notice, coords: { x: 0, y: 0 }, keys: '[MouseLeft>]' },
+      { coords: { x: 20, y: 0 } },
+    ]);
+    act(() => jest.advanceTimersByTime(2000));
+    expect(notice).toBeVisible();
+
+    await user.pointer({ coords: { x: 80, y: 0 } });
+    expect(notice).toBeInTheDocument();
+    await user.pointer('[/MouseLeft]');
+    expect(notice).not.toBeInTheDocument();
+    expect(notice.style.getPropertyValue('--swipe-remaining')).toMatch(/px$/);
+    expect(notice.style.getPropertyValue('--swipe-duration')).toMatch(/ms$/);
   });
 
   it.each([

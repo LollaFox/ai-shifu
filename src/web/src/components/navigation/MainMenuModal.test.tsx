@@ -1,4 +1,5 @@
 import React from 'react';
+import userEvent from '@testing-library/user-event';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import MainMenuModal from './MainMenuModal';
 import LanguageSelect from '@/components/language-select';
@@ -1562,26 +1563,15 @@ describe('MainMenuModal', () => {
     }
   });
 
-  const openHoverLanguageList = () => {
-    const trigger = screen.getByRole('combobox', {
-      name: 'component.menus.navigationMenus.language',
-    });
-    fireEvent(
-      trigger,
-      Object.assign(new MouseEvent('pointermove', { bubbles: true }), {
-        pointerType: 'mouse',
+  const openHoverLanguageList = async () => {
+    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+    await user.hover(
+      screen.getByRole('combobox', {
+        name: 'component.menus.navigationMenus.language',
       }),
     );
-    act(() => {
-      jest.advanceTimersByTime(200);
-    });
-    return trigger;
-  };
-
-  const clickWithMouse = (target: Element) => {
-    pointerDown(target, { pointerType: 'mouse' });
-    fireEvent.mouseDown(target);
-    fireEvent.click(target);
+    act(() => jest.advanceTimersByTime(200));
+    return user;
   };
 
   const renderClosableAccountMenu = () => {
@@ -1604,14 +1594,16 @@ describe('MainMenuModal', () => {
     return onClose;
   };
 
-  test('changes the locale from a full mouse click on a hovered language', () => {
+  test('changes the locale from a full mouse click on a hovered language', async () => {
     jest.useFakeTimers();
     try {
       const onClose = renderClosableAccountMenu();
-      openHoverLanguageList();
+      const user = await openHoverLanguageList();
       const deutsch = screen.getByRole('option', { name: 'Deutsch' });
 
-      clickWithMouse(deutsch);
+      await user.click(deutsch);
+
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
 
       expect(onClose).not.toHaveBeenCalled();
       expect(
@@ -1638,7 +1630,7 @@ describe('MainMenuModal', () => {
     ['learner preview', true, true],
   ] as const)(
     'counts a hovered language change for %s through the account menu',
-    (_audience, isLoggedIn, previewMode) => {
+    async (_audience, isLoggedIn, previewMode) => {
       jest.useFakeTimers();
       try {
         mockUserStoreState.isLoggedIn = isLoggedIn;
@@ -1650,8 +1642,8 @@ describe('MainMenuModal', () => {
             isLoggedIn ? 'module.user.logout' : 'module.user.login',
           ),
         ).toBeInTheDocument();
-        openHoverLanguageList();
-        clickWithMouse(screen.getByRole('option', { name: 'Deutsch' }));
+        const user = await openHoverLanguageList();
+        await user.click(screen.getByRole('option', { name: 'Deutsch' }));
 
         expect(onClose).not.toHaveBeenCalled();
         expect(i18n.changeLanguage).toHaveBeenCalledWith('de-DE');
@@ -1674,14 +1666,14 @@ describe('MainMenuModal', () => {
     },
   );
 
-  test('a page press closes the hover list and the account menu', () => {
+  test('a page press closes the hover list and the account menu', async () => {
     jest.useFakeTimers();
     try {
       const onClose = renderClosableAccountMenu();
-      openHoverLanguageList();
+      const user = await openHoverLanguageList();
       expect(screen.getByRole('listbox')).toBeVisible();
 
-      clickWithMouse(document.body);
+      await user.click(document.body);
 
       expect(onClose).toHaveBeenCalled();
       expect(screen.queryByRole('listbox')).not.toBeInTheDocument();

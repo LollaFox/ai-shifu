@@ -104,6 +104,10 @@ hard frontend constraints close to `src/web/`.
   or request behavior changes.
 - Run `npm run test:e2e` when browser harness code or smoke selectors change.
 
+| Rule                                                                                                 | Enforcement                                                                                                                                                                                                                                                                                                                                        |
+| ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Exercise a composed control with a complete pointer gesture and check the result in the rendered UI. | In `npm run test:ci`, [MainMenuModal.test.tsx](src/components/navigation/MainMenuModal.test.tsx) uses `user.click` to select a hovered language and checks that only the submenu closes. [use-toast.test.tsx](src/hooks/use-toast.test.tsx) uses `user.pointer` to hold a toast past its timeout and checks that releasing the swipe dismisses it. |
+
 ## Related Skills
 
 - `src/web/SKILL.md`
