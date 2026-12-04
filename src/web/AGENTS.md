@@ -104,6 +104,7 @@ hard frontend constraints close to `src/web/`.
 | Weak shape                                                  | What rejects it                                                |
 | ----------------------------------------------------------- | -------------------------------------------------------------- |
 | One-sided margin, so overflow still passes                  | `expectMarginWithin` / `expectBoxInsideParent` and the checker |
+| Horizontal text fit that skips the element's top and bottom | the checker                                                    |
 | Same-line check that skips each control's vertical position | `expectSameHorizontalLine` and the checker                     |
 | Test-authored `@container (...)` CSS                        | the checker                                                    |
 | Swipe test without pointer down, move, and up               | `performSwipe` and the checker                                 |
