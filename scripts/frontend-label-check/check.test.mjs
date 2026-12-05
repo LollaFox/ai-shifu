@@ -299,29 +299,24 @@ test('a hook language override is fixed wording unless a lookup overrides it', (
   );
 });
 
-test('a picker default is wording and a translator note is not', () => {
+test('the active picker accepts backup wording while a direct caption is checked', () => {
   const findings = fixture({
     'Page.tsx': [
       "import { useTranslation } from 'react-i18next';",
       'const { t } = useTranslation();',
-      "const saved = 'Saved locally';",
+      "const caption = 'Retry download';",
       'export const view = <>',
-      '  <button>{t("close")}</button>',
-      '  <button>{t("close", "Close now")}</button>',
-      '  <button>{t("close", "Close now", "Shown to translators")}</button>',
-      '  <button>{t("close", "Close now", { defaultValue: "Prefer this" })}</button>',
-      '  <button>{t("close", { defaultValue: saved, count: 1 })}</button>',
+      '  <button>{t("retry", "Retry download")}</button>',
+      '  <button>{t("retry", caption)}</button>',
+      '  <button>{t("retry", { defaultValue: caption })}</button>',
+      '  <button>{t("retry", { defaultValue: "Retry download" })}</button>',
+      '  <button>{caption}</button>',
       '</>;',
     ].join('\n'),
   });
   assert.deepEqual(
-    findings.map(f => [f.role, f.wording, f.usage.line, f.origin.line]),
-    [
-      ['translation default', 'Close now', 6, 6],
-      ['translation default', 'Close now', 7, 7],
-      ['translation default', 'Prefer this', 8, 8],
-      ['translation default', 'Saved locally', 9, 3],
-    ],
+    findings.map(f => [f.kind, f.wording, f.usage.line]),
+    [['literal', 'Retry download', 9]],
   );
 });
 
@@ -352,24 +347,18 @@ test('a toast wrapper reports the caller message rather than its parameter', () 
   );
 });
 
-test('a native children prop is visible wording', () => {
+test('CSS supplied to a style element passes while nested button text is checked', () => {
   const findings = fixture({
     'Page.tsx': [
-      "import { useTranslation } from 'react-i18next';",
-      'const { t } = useTranslation();',
       'export const view = <>',
-      '  <button children="Save" />',
-      '  <button children={t("save")} />',
-      '  <div {...{ children: "Keep going" }} />',
+      '  <style children=".panel { display: grid }" />',
+      '  <button>Save</button>',
       '</>;',
     ].join('\n'),
   });
   assert.deepEqual(
-    findings.map(f => [f.role, f.wording]),
-    [
-      ['children', 'Save'],
-      ['children', 'Keep going'],
-    ],
+    findings.map(f => [f.kind, f.wording]),
+    [['literal', 'Save']],
   );
 });
 

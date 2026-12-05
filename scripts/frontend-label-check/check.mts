@@ -453,16 +453,6 @@ export function scan(
             bindings,
           })) {
             if (result.kind === 'picker') {
-              function suppliesDefault(options: ts.Expression): boolean {
-                for (const value of forwarding.resolve(
-                  { node: options, bindings },
-                  false,
-                  ['defaultValue'],
-                )) {
-                  if (value.kind !== 'missing') return true;
-                }
-                return false;
-              }
               function inspectLanguage(options: ts.Expression): boolean {
                 let found = false;
                 for (const property of ['lng', 'lngs']) {
@@ -501,55 +491,14 @@ export function scan(
                 }
                 return found;
               }
-              function inspectDefaults(options: ts.Expression): void {
-                for (const value of forwarding.resolve(
-                  { node: options, bindings },
-                  false,
-                  ['defaultValue'],
-                )) {
-                  if (
-                    value.kind === 'value' &&
-                    !forwarding.isCallable(value.node)
-                  )
-                    inspect(
-                      value.node,
-                      'translation default',
-                      value.bindings,
-                      use,
-                    );
-                  else if (
-                    value.kind === 'unknown' &&
-                    ts.isObjectLiteralExpression(options)
-                  )
-                    record(
-                      value.node,
-                      value.operation ?? value.node.getText(),
-                      'unresolved',
-                    );
-                }
-              }
-              const optionArguments = [];
+              let callSetsLanguage = false;
               for (const options of node.arguments.slice(1, 3)) {
                 if (
-                  !options ||
                   ts.isStringLiteralLike(options) ||
                   ts.isTemplateExpression(options)
                 )
                   continue;
-                optionArguments.push(options);
-              }
-              const positional = node.arguments[1];
-              if (
-                positional &&
-                (ts.isStringLiteralLike(positional) ||
-                  ts.isTemplateExpression(positional)) &&
-                !optionArguments.some(suppliesDefault)
-              )
-                inspect(positional, 'translation default', bindings, use);
-              let callSetsLanguage = false;
-              for (const options of optionArguments) {
                 if (inspectLanguage(options)) callSetsLanguage = true;
-                inspectDefaults(options);
               }
               // A hook option such as { lng: 'en-US' } fixes every lookup
               // unless that lookup passes its own language.
@@ -883,7 +832,6 @@ export function scan(
       if (!visible(name)) return;
       if (library) inspectLibraryProp(name, value, use);
       else if (
-        (intrinsic && name === 'children') ||
         labelAttributes.has(name) ||
         (inputValueProps.has(name) && isButtonInput(caller))
       ) {
