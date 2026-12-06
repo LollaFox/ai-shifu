@@ -70,11 +70,13 @@ function resolveJest(projectDir) {
   }
 }
 
-test('Docker dev resolves @i18n to the mounted src/i18n catalog', () => {
+test('resolves the shared catalog in the repository and both Docker layouts', () => {
   const root = mkdtempSync(path.join(tmpdir(), 'i18n-alias-'));
   try {
     const app = path.join(root, 'app');
     const mounted = writeCatalog(path.join(app, 'src/i18n'));
+    const productionApp = path.join(root, 'production/app');
+    const productionCatalog = writeCatalog(path.join(productionApp, 'i18n'));
     const web = path.join(root, 'repo/web');
     const shared = writeCatalog(path.join(root, 'repo/i18n'));
     writeCatalog(path.join(web, 'src/i18n'));
@@ -83,6 +85,8 @@ test('Docker dev resolves @i18n to the mounted src/i18n catalog', () => {
       assert.equal(actual && path.resolve(actual), path.resolve(expected));
     sameFile(resolveTypeScript(app), mounted);
     sameFile(resolveJest(app), mounted);
+    sameFile(resolveTypeScript(productionApp), productionCatalog);
+    sameFile(resolveJest(productionApp), productionCatalog);
     sameFile(resolveTypeScript(web), shared);
     sameFile(resolveJest(web), shared);
   } finally {
