@@ -13,7 +13,7 @@ from flaskr.service.config.funcs import get_config as get_dynamic_config
 from flaskr.service.shifu.dtos import resolve_demo_course_for_language
 from flaskr.service.user.models import UserInfo as UserEntity
 from flaskr.service.user.models import UserOnboardingState
-from flaskr.util.datetime import now_utc, parse_naive_utc
+from flaskr.util.datetime import now_utc, parse_naive_utc, to_utc_iso
 from sqlalchemy.exc import IntegrityError
 
 if TYPE_CHECKING:
@@ -50,14 +50,6 @@ class OnboardingSceneStatus:
     completed_at: str | None
     eligible: bool
     status: str | None
-
-
-def _serialize_datetime(value: datetime | None) -> str | None:
-    if value is None:
-        return None
-    if value.tzinfo is None:
-        return f"{value.isoformat()}Z"
-    return value.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
 def _parse_rollout_threshold(value: object) -> datetime | None:
@@ -153,9 +145,7 @@ def _build_scene_status(
 
     return OnboardingSceneStatus(
         completed=row is not None and row.status == STATUS_COMPLETED,
-        completed_at=_serialize_datetime(
-            getattr(row, "completed_at", None) if row else None
-        ),
+        completed_at=to_utc_iso(getattr(row, "completed_at", None) if row else None),
         eligible=is_eligible,
         status=getattr(row, "status", None) if row else None,
     )
@@ -284,7 +274,5 @@ def complete_onboarding_scene(
             "version": normalized_version,
             "completed": getattr(existing, "status", None) == STATUS_COMPLETED,
             "status": getattr(existing, "status", None),
-            "completed_at": _serialize_datetime(
-                getattr(existing, "completed_at", None)
-            ),
+            "completed_at": to_utc_iso(getattr(existing, "completed_at", None)),
         }
