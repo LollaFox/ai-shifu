@@ -9,6 +9,11 @@ import ScrollText from './scroll-text.svg';
 import Image from 'next/image';
 import { OnSendContentParams } from 'markdown-flow-ui/renderer';
 import type { AudioCompleteData } from '@/api/learning';
+import {
+  suspendEmbeddedLessonVideoPlayback,
+  syncEmbeddedLessonVideoPlayback,
+} from '@/components/chat/embedded-lesson-video-playback';
+import { usePanelActive } from '@/components/ui/RetainedPanel';
 import ContentBlock from '@/components/chat/ContentBlock';
 import InteractionBlock from '@/components/chat/InteractionBlock';
 import { ChatContentItem, ChatContentItemType } from '@/types/chat-ui';
@@ -77,8 +82,6 @@ interface DebugPanelProps {
   courseVariableKeys?: string[];
   unusedVariableKeys?: string[];
   onHideVariable?: (name: string) => void;
-  /** False while Learning Simulation stays mounted but collapsed. */
-  playbackActive?: boolean;
 }
 
 const ENABLE_DEBUG_TYPEWRITER = false;
@@ -169,10 +172,17 @@ const DebugPanel: React.FC<DebugPanelProps> = ({
   courseVariableKeys,
   unusedVariableKeys,
   onHideVariable,
-  playbackActive = true,
 }) => {
   const { t } = useTranslation();
   const router = useRouter();
+  const active = usePanelActive();
+  const transcriptRef = React.useRef<HTMLDivElement>(null);
+  React.useLayoutEffect(() => {
+    const root = transcriptRef.current;
+    if (!root) return;
+    if (!active) return suspendEmbeddedLessonVideoPlayback(root);
+    syncEmbeddedLessonVideoPlayback(root, true);
+  }, [active]);
   const [areVariablesCollapsed, setAreVariablesCollapsed] =
     React.useState(false);
 
@@ -376,7 +386,10 @@ const DebugPanel: React.FC<DebugPanelProps> = ({
         )}
 
         <TooltipProvider delayDuration={150}>
-          <div className={styles.debugAreaContent}>
+          <div
+            ref={transcriptRef}
+            className={styles.debugAreaContent}
+          >
             {isLoading && items.length === 0 && (
               <div className='flex flex-col items-center justify-center gap-2 text-xs text-muted-foreground'>
                 <Loader2 className='h-6 w-6 animate-spin text-muted-foreground' />
@@ -434,7 +447,6 @@ const DebugPanel: React.FC<DebugPanelProps> = ({
                           item,
                           false,
                         )}
-                        playbackActive={playbackActive}
                         onSend={onSubmitInteraction}
                         onTypeFinished={
                           ENABLE_DEBUG_TYPEWRITER
@@ -502,7 +514,6 @@ const DebugPanel: React.FC<DebugPanelProps> = ({
                             item,
                             enableStreamingTypewriter,
                           )}
-                          playbackActive={playbackActive}
                           enableStreamingTypewriter={enableStreamingTypewriter}
                           onSend={onSubmitInteraction}
                           onTypeFinished={

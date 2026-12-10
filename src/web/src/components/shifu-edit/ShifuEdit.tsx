@@ -51,6 +51,7 @@ import {
   MdflowHistoryVersionDetail,
 } from '@/types/shifu';
 import ChapterSettingsDialog from '@/components/chapter-setting';
+import { PanelActivity } from '@/components/ui/RetainedPanel';
 import DebugPanel from '@/components/lesson-debug';
 import { useDebugSession } from '@/components/lesson-debug/use-debug-session';
 import { OnboardingOverlay } from '@/components/onboarding/OnboardingOverlay';
@@ -2238,44 +2239,45 @@ const ScriptEditor = ({
                 )}
               >
                 <div className='h-full'>
-                  <DebugPanel
-                    showHeading={!compact}
-                    isLoading={debugLoading}
-                    errorMessage={debugErrorMessage || undefined}
-                    items={debugItems}
-                    playbackActive={isDebugPanelOpen}
-                    creditInsufficientAudience={creditInsufficientAudience}
-                    variableValues={mergedDebugVariableValues}
-                    hiddenVariableKeys={hiddenVariables}
-                    shifuBid={currentShifu?.bid || ''}
-                    onRetryAnswerEdit={
-                      canRetryAnswerEdit ? retryDebugAnswerEdit : undefined
-                    }
-                    onSubmitInteraction={submitDebugInteraction}
-                    onVariableChange={handleDebugVariableChange}
-                    variableOrder={variableOrder}
-                    systemVariableKeys={visibleSystemVariableKeys}
-                    onRequestElementAudio={
-                      isDebugPanelOpen && currentShifu?.tts_enabled
-                        ? requestDebugElementAudio
-                        : undefined
-                    }
-                    regenerationConfirmation={
-                      isDebugPanelOpen ? regenerationConfirmation : undefined
-                    }
-                    courseVariableKeys={variables}
-                    unusedVariableKeys={unusedVisibleVariables}
-                    onHideVariable={handleHideSingleVariable}
-                    onApplyVariableVisibilityAction={
-                      variableVisibilityAction === 'hide'
-                        ? handleHideUnusedVariables
-                        : handleRestoreHiddenVariables
-                    }
-                    variableVisibilityAction={variableVisibilityAction}
-                    isVariableVisibilityActionDisabled={
-                      isVariableVisibilityActionDisabled
-                    }
-                  />
+                  <PanelActivity active={isDebugPanelOpen}>
+                    <DebugPanel
+                      showHeading={!compact}
+                      isLoading={debugLoading}
+                      errorMessage={debugErrorMessage || undefined}
+                      items={debugItems}
+                      creditInsufficientAudience={creditInsufficientAudience}
+                      variableValues={mergedDebugVariableValues}
+                      hiddenVariableKeys={hiddenVariables}
+                      shifuBid={currentShifu?.bid || ''}
+                      onRetryAnswerEdit={
+                        canRetryAnswerEdit ? retryDebugAnswerEdit : undefined
+                      }
+                      onSubmitInteraction={submitDebugInteraction}
+                      onVariableChange={handleDebugVariableChange}
+                      variableOrder={variableOrder}
+                      systemVariableKeys={visibleSystemVariableKeys}
+                      onRequestElementAudio={
+                        isDebugPanelOpen && currentShifu?.tts_enabled
+                          ? requestDebugElementAudio
+                          : undefined
+                      }
+                      regenerationConfirmation={
+                        isDebugPanelOpen ? regenerationConfirmation : undefined
+                      }
+                      courseVariableKeys={variables}
+                      unusedVariableKeys={unusedVisibleVariables}
+                      onHideVariable={handleHideSingleVariable}
+                      onApplyVariableVisibilityAction={
+                        variableVisibilityAction === 'hide'
+                          ? handleHideUnusedVariables
+                          : handleRestoreHiddenVariables
+                      }
+                      variableVisibilityAction={variableVisibilityAction}
+                      isVariableVisibilityActionDisabled={
+                        isVariableVisibilityActionDisabled
+                      }
+                    />
+                  </PanelActivity>
                 </div>
               </div>
             ) : null}

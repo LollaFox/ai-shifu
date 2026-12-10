@@ -2330,6 +2330,9 @@ describe('ShifuEdit draft conflict checks', () => {
     const pausable = frameByTitle('Pausable lesson')!;
     const external = frameByTitle('External lesson')!;
     const restoredExternalSrc = external.getAttribute('src');
+    const slideFrame = document.createElement('iframe');
+    external.after(slideFrame);
+    const slideDocument = slideFrame.contentDocument!;
     const lessonDocument = pausable.contentDocument!;
     if (!lessonDocument.documentElement) {
       lessonDocument.append(lessonDocument.createElement('html'));
@@ -2384,6 +2387,25 @@ describe('ShifuEdit draft conflict checks', () => {
     expect(transcript.scrollTop).toBe(320);
     expect(transcript).toHaveTextContent(transcriptHeading);
 
+    // MarkdownFlow can update the body of an already-loaded slide iframe.
+    const lateSlideVideo = slideDocument.createElement('video');
+    const pauseSlideVideo = jest.fn();
+    Object.defineProperty(lateSlideVideo, 'pause', { value: pauseSlideVideo });
+    slideDocument.body.append(lateSlideVideo);
+    await Promise.resolve();
+    expect(pauseSlideVideo).toHaveBeenCalled();
+    pauseSlideVideo.mockClear();
+    fireEvent.play(lateSlideVideo);
+    expect(pauseSlideVideo).toHaveBeenCalled();
+
+    // A renderer can finish inserting a clip without rerendering ContentBlock.
+    const lateFrame = document.createElement('iframe');
+    lateFrame.dataset.tag = 'video';
+    lateFrame.src = externalSrc;
+    external.after(lateFrame);
+    await Promise.resolve();
+    expect(lateFrame).toHaveAttribute('src', 'about:blank');
+
     fireEvent.click(
       screen.getByRole('button', { name: 'module.shifu.previewArea.open' }),
     );
@@ -2393,6 +2415,11 @@ describe('ShifuEdit draft conflict checks', () => {
     expect(transcript.scrollTop).toBe(320);
     expect(transcript).toHaveTextContent(transcriptHeading);
     expect(external.getAttribute('src')).toBe(restoredExternalSrc);
+    expect(lateFrame).toHaveAttribute('src', externalSrc);
+    pauseSlideVideo.mockClear();
+    slideDocument.body.append(slideDocument.createElement('span'));
+    await Promise.resolve();
+    expect(pauseSlideVideo).not.toHaveBeenCalled();
     expect(mockStartDebugRun).toHaveBeenCalledTimes(1);
   });
 
