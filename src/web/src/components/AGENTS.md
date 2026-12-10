@@ -27,9 +27,9 @@ the root and `src/web/AGENTS.md`; the constraints below are local.
 
 ## Rule enforcement
 
-| Rule                                                                                         | Enforcement                                                                                                                                                                       |
-| -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| When hiding a mounted form, keep its draft state and end effects owned by the visible visit. | `RetainedPanel` takes a required `active` prop and provides that visibility to descendants through `usePanelActive`. `PhoneLogin.test.tsx` settles CAPTCHA retries across visits. |
+| Rule                                                                                                       | Enforcement                                                                                                                                                                                                                                                                                          |
+| ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| When hiding a mounted form or simulation, keep its draft state and end effects owned by the visible visit. | `RetainedPanel` takes a required `active` prop and provides that visibility to descendants through `usePanelActive`. `PhoneLogin.test.tsx` settles CAPTCHA retries across visits. `ShifuEdit.test.tsx` exercises video suspension, draft answers and transcript position across collapse and reopen. |
 
 ## Tests
 

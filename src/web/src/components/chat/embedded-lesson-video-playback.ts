@@ -149,14 +149,12 @@ const syncVideoFrame = (iframe: HTMLIFrameElement, active: boolean): void => {
   suspendFrame(iframe);
 };
 
-/**
- * Pause lesson videos when the Learning Simulation pane is inactive.
- * A frame with no pause API is blanked in place so the transcript and answers
- * stay mounted.
- */
-export const syncEmbeddedLessonVideoPlayback = (
+type PlaybackRoot = HTMLElement | Document;
+
+const syncPlayback = (
   root: ParentNode,
   active: boolean,
+  visitFrameDocument?: (doc: Document) => void,
 ): void => {
   root.querySelectorAll('video').forEach(video => {
     if (active) restoreMediaElement(video);
@@ -166,10 +164,61 @@ export const syncEmbeddedLessonVideoPlayback = (
   root.querySelectorAll('iframe').forEach(iframe => {
     if (isVideoFrame(iframe)) {
       syncVideoFrame(iframe, active);
+      const doc = visitFrameDocument && frameDocument(iframe);
+      if (doc) visitFrameDocument(doc);
       return;
     }
     const doc = frameDocument(iframe);
     if (!doc || doc === root) return;
-    syncEmbeddedLessonVideoPlayback(doc, active);
+    visitFrameDocument?.(doc);
+    syncPlayback(doc, active, visitFrameDocument);
   });
 };
+
+/**
+ * Pause lesson videos when the Learning Simulation pane is inactive.
+ * A frame with no pause API is blanked in place so the transcript and answers
+ * stay mounted.
+ */
+export const syncEmbeddedLessonVideoPlayback = (
+  root: ParentNode,
+  active: boolean,
+): void => syncPlayback(root, active);
+
+/** Keep playback suspended as MarkdownFlow updates the transcript and slides. */
+export function suspendEmbeddedLessonVideoPlayback(root: HTMLElement) {
+  const observedRoots = new Set<PlaybackRoot>();
+  const observer = new MutationObserver(refresh);
+
+  function handleMediaEvent(event: Event) {
+    const tag = (event.target as Element | null)?.tagName;
+    if (event.type === 'load' ? tag === 'IFRAME' : tag === 'VIDEO') refresh();
+  }
+
+  function observe(target: PlaybackRoot) {
+    if (observedRoots.has(target)) return;
+    observedRoots.add(target);
+    observer.observe(target, { childList: true, subtree: true });
+    target.addEventListener('load', handleMediaEvent, true);
+    target.addEventListener('play', handleMediaEvent, true);
+  }
+
+  function disconnect() {
+    observer.disconnect();
+    observedRoots.forEach(target => {
+      target.removeEventListener('load', handleMediaEvent, true);
+      target.removeEventListener('play', handleMediaEvent, true);
+    });
+    observedRoots.clear();
+  }
+
+  function refresh() {
+    // A slide can load a new document or leave the transcript while hidden.
+    disconnect();
+    observe(root);
+    syncPlayback(root, false, observe);
+  }
+
+  refresh();
+  return disconnect;
+}
