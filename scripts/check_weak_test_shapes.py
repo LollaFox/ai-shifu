@@ -19,7 +19,11 @@ TEST_ROOTS = (ROOT / "src" / "web" / "src", ROOT / "src" / "web" / "e2e")
 HELPER_PROOF = "src/web/src/test-support/layout-assertions.test.ts"
 TEST_NAME_RE = re.compile(r"(?:^|[^\w])(?:test|it)(?:\.(?:each|only|skip))?\s*\(")
 MARGIN_NAME_RE = re.compile(r"^[A-Za-z_][\w.]*[Mm]argin\w*$")
-EDGE_MEMBER_RE = re.compile(r"^[A-Za-z_][\w]*!?\.[xy]$")
+EDGE_MEMBER_RE = re.compile(r"^(?P<box>[A-Za-z_]\w*!?)\.(?P<axis>[xy])$")
+FAR_EDGE_RE = re.compile(
+    r"^(?P<edge>(?P<box>[A-Za-z_]\w*!?)\.[xy])\+(?P=box)\.(?P<size>width|height)$"
+)
+EDGE_DIMENSIONS = {"x": "width", "y": "height"}
 HORIZONTAL_MARGIN_RE = re.compile(
     r"^[A-Za-z_][\w.]*-[A-Za-z_][\w!]*\.x-[A-Za-z_][\w!]*\.width$"
 )
@@ -64,6 +68,7 @@ INLINE_HORIZONTAL_FIT_RE = re.compile(
 
 FIXTURE_RULES = {
     "bad/login-margin.spec.ts": "one-sided-margin",
+    "bad/viewport-margin.spec.ts": "one-sided-margin",
     "bad/same-line.spec.ts": "same-line-overlap",
     "bad/injected-container.spec.ts": "injected-container-css",
     "bad/swipe.test.tsx": "swipe-without-pointer-sequence",
@@ -224,19 +229,32 @@ def margin_violations(path: str, case: TestCase) -> list[Violation]:
     """Return one-sided margin assertions in one test."""
     bounds: dict[str, set[str]] = {}
     lines: dict[str, int] = {}
+    far_edges: set[str] = set()
     for match in EXPECT_BOUND_RE.finditer(case.body):
         expr = match.group("expr").split(",", 1)[0].strip()
+        key = re.sub(r"\s+", "", expr)
+        matcher = match.group("matcher")
+        kind = "lower" if "Greater" in matcher else "upper"
+        far_edge = FAR_EDGE_RE.fullmatch(key)
+        if far_edge and kind == "upper":
+            edge = far_edge.group("edge")
+            if EDGE_DIMENSIONS[edge[-1]] == far_edge.group("size"):
+                far_edges.add(edge)
         if not is_margin_expr(expr):
             continue
-        key = re.sub(r"\s+", "", expr)
-        kind = "lower" if "Greater" in match.group("matcher") else "upper"
+        edge = EDGE_MEMBER_RE.fullmatch(key)
+        if edge and not matcher.endswith("OrEqual"):
+            target = case.body[match.end() :].split(")", 1)[0].strip()
+            peer_edge = EDGE_MEMBER_RE.fullmatch(target)
+            if peer_edge and peer_edge.group("axis") == edge.group("axis"):
+                continue
         bounds.setdefault(key, set()).add(kind)
         lines.setdefault(
             key, case.body_line + line_number(case.body, match.start()) - 1
         )
     violations: list[Violation] = []
     for key, kinds in bounds.items():
-        if kinds == {"lower", "upper"}:
+        if kinds == {"lower", "upper"} or (kinds == {"lower"} and key in far_edges):
             continue
         missing = "lower" if "lower" not in kinds else "upper"
         message = (
