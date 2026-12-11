@@ -103,6 +103,8 @@ hard frontend constraints close to `src/web/`.
 - Run `npm run type-check` and `npm run lint` when shared route, hook, store,
   or request behavior changes.
 - Run `npm run test:e2e` when browser harness code or smoke selectors change.
+- Re-query the control after an update before asserting `toBeEnabled`.
+  The shared Jest matcher rejects detached nodes.
 
 ## Related Skills
 
