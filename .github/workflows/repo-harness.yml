@@ -100,6 +100,9 @@ jobs:
       - name: Enforce unit-of-work commit-site ratchet
         run: python scripts/check_uow_commit_sites.py
 
+      - name: Reject known weak test shapes
+        run: python scripts/check_weak_test_shapes.py
+
       - name: Verify translation parity
         run: python scripts/check_translations.py
 
