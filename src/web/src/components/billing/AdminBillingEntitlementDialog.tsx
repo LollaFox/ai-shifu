@@ -1812,7 +1812,8 @@ function CreateDraftLogoField({
           // eslint-disable-next-line @next/next/no-img-element
           <img
             src={previewUrl || value}
-            alt={label}
+            alt=''
+            aria-hidden='true'
             className={
               shape === 'square'
                 ? 'h-[116px] w-[116px] object-contain'
