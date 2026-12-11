@@ -119,10 +119,12 @@ const MinimalTreeItemComponent = React.forwardRef<
                   alt={decorative ? '' : label}
                   aria-hidden={decorative ? true : undefined}
                 />
+                {decorative ? <span className='sr-only'>{label}</span> : null}
               </span>
             </TooltipTrigger>
             <TooltipContent
               side='top'
+              aria-hidden={decorative ? true : undefined}
               className='bg-[#0A0A0A] text-white border-transparent text-xs'
             >
               {label}
