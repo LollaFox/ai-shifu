@@ -6,6 +6,7 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react';
+import { usePanelActive } from '@/components/ui/RetainedPanel';
 import AuthPage from './page';
 import i18n from '@/i18n';
 
@@ -131,25 +132,26 @@ jest.mock('react-i18next', () => ({
 }));
 
 jest.mock('@/components/auth/PhoneLogin', () => ({
-  PhoneLogin: ({
-    isActive,
+  PhoneLogin: function PhoneLogin({
     onLoginSuccess,
   }: {
-    isActive: boolean;
     onLoginSuccess: () => void;
-  }) => (
-    <div
-      data-testid='phone-login'
-      data-active={isActive}
-    >
-      <input aria-label='Phone number' />
-      <button
-        type='button'
-        aria-label='Complete sign-in'
-        onClick={onLoginSuccess}
-      />
-    </div>
-  ),
+  }) {
+    const isActive = usePanelActive();
+    return (
+      <div
+        data-testid='phone-login'
+        data-active={isActive}
+      >
+        <input aria-label='Phone number' />
+        <button
+          type='button'
+          aria-label='Complete sign-in'
+          onClick={onLoginSuccess}
+        />
+      </div>
+    );
+  },
 }));
 
 jest.mock('@/components/auth/EmailLogin', () => ({
