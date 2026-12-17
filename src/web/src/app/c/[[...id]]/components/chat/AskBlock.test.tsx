@@ -555,7 +555,7 @@ describe('AskBlock', () => {
       fireEvent.change(screen.getByRole('textbox'), {
         target: { value: 'Typed question' },
       });
-      expect(liveVoice.stopMicrophone).toHaveBeenCalled();
+      expect(liveVoice.stopMicrophone).not.toHaveBeenCalled();
       if (mobileStyle) fireEvent.click(action);
       else
         fireEvent.keyDown(screen.getByRole('textbox'), {
@@ -590,6 +590,38 @@ describe('AskBlock', () => {
       expect(liveVoice.startMicrophone).not.toHaveBeenCalled();
     },
   );
+
+  it('stops the microphone when typing in the active Live passage', () => {
+    const liveVoice = mockLiveVoiceController({
+      liveProvider: 'google',
+      anchorElementBid: 'element-1',
+      open: true,
+      state: 'listening',
+      microphoneMode: 'live',
+    });
+    render(
+      <AskBlock
+        shifu_bid='course-1'
+        outline_bid='lesson-1'
+        element_bid='element-1'
+        isExpanded
+        followUpMode='live_voice'
+        liveVoice={liveVoice}
+      />,
+    );
+
+    expect(
+      screen.getByRole('button', { name: 'module.chat.liveVoiceEnd' }),
+    ).toBeEnabled();
+    fireEvent.change(screen.getByRole('textbox'), {
+      target: { value: 'Typed question' },
+    });
+    expect(liveVoice.stopMicrophone).toHaveBeenCalledTimes(1);
+    expect(
+      screen.getByRole('button', { name: 'module.chat.liveVoiceSend' }),
+    ).toBeEnabled();
+    expect(liveVoice.sendText).not.toHaveBeenCalled();
+  });
 
   it.each([
     { mobileStyle: false, slide: false },
