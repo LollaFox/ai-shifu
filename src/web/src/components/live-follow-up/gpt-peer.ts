@@ -8,6 +8,7 @@ function meter(context: AudioContext, stream: MediaStream, windowSize = 1024) {
   const samples = new Float32Array(analyser.fftSize);
   return {
     source,
+    windowMs: (1000 * analyser.fftSize) / context.sampleRate,
     read: () => {
       analyser.getFloatTimeDomainData(samples);
       let sum = 0;
@@ -38,7 +39,8 @@ export class GptPeer {
   private speaking = false;
   private resumedAt = 0;
   private waitingForSpeech = false;
-  private discardOutputThrough = -1;
+  private discardFrom = Infinity;
+  private discarded: Array<{ from: number; to: number }> = [];
   private level = 0;
   private audible = false;
 
@@ -90,20 +92,17 @@ export class GptPeer {
         event.start_ms < this.resumedAt
       )
         return;
+      // A delayed input caption must never cut its own teacher reply.
+      // Only a fresh microphone onset interrupts the speaker.
       if (
-        event.type === 'session.input_transcript.delta' &&
-        this.audible &&
-        !this.blocked &&
-        this.transcript.interrupts(event)
-      ) {
-        this.silence(event.start_ms);
-      }
-      if (
-        (this.blocked || event.start_ms <= this.discardOutputThrough) &&
-        event.type === 'session.output_transcript.delta'
+        event.type === 'session.output_transcript.delta' &&
+        (event.start_ms >= this.discardFrom ||
+          this.discarded.some(
+            span => event.start_ms >= span.from && event.start_ms <= span.to,
+          ))
       )
         return;
-      this.transcript.caption(event, this.audible);
+      this.transcript.caption(event);
     };
   }
 
@@ -126,6 +125,7 @@ export class GptPeer {
     this.speaker.gain.value = 0;
     this.blocked = true;
     this.audible = false;
+    this.discardFrom = at;
     this.transcript.interrupt(at);
   }
 
@@ -145,14 +145,22 @@ export class GptPeer {
     // Wait for an actual break in the incoming signal. Never resume a
     // discarded answer merely because a delay elapsed.
     if (speaking) this.waitingForSpeech = false;
-    if (this.blocked && !this.waitingForSpeech && output <= 0.004) {
-      this.discardOutputThrough = now;
+    // After barge-in a pause within the discarded reply isn't enough.
+    // Require the interrupting learner to finish as well.
+    if (
+      this.blocked &&
+      !this.waitingForSpeech &&
+      !speaking &&
+      output <= 0.004
+    ) {
+      this.discarded.push({ from: this.discardFrom, to: now });
+      this.discardFrom = Infinity;
       this.blocked = false;
       this.speaker.gain.value = 1;
     }
     this.audible =
       !this.blocked && output > 0.004 && this.context.state === 'running';
-    if (this.audible) this.transcript.played(now);
+    this.transcript.sample(now, this.audible, this.teacher?.windowMs ?? 0);
     this.level = Math.min(1, Math.max(input, this.audible ? output : 0) * 5);
   };
 
@@ -231,6 +239,8 @@ export class GptPeer {
   pause() {
     this.paused = true;
     this.waitingForSpeech = true;
+    this.discardFrom = this.elapsed();
+    this.discarded = [];
     this.blocked = true;
     this.release();
     this.transcript.flush(this.elapsed());

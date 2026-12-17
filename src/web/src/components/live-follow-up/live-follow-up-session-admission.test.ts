@@ -1,5 +1,6 @@
 import {
   createLiveFollowUpSession,
+  endLiveFollowUpSession,
   getLiveFollowUpOperationStatus,
   getLiveFollowUpOwner,
   type LiveFollowUpOperationResult,
@@ -14,6 +15,7 @@ import {
 jest.mock('@/lib/live-voice-follow-up', () => ({
   ...jest.requireActual('@/lib/live-voice-follow-up'),
   createLiveFollowUpSession: jest.fn(),
+  endLiveFollowUpSession: jest.fn(),
   getLiveFollowUpOperationStatus: jest.fn(),
   getLiveFollowUpOwner: jest.fn(),
 }));
@@ -77,6 +79,55 @@ describe('Live follow-up controlled admission', () => {
 
   afterEach(() => {
     jest.restoreAllMocks();
+  });
+
+  it.each(['issued', 'mismatched', 'replaced', 'pending'])(
+    'cleans up only its own lost GPT offer (%s)',
+    async state => {
+      const end = jest.mocked(endLiveFollowUpSession).mockResolvedValue({});
+      create.mockRejectedValueOnce(new TypeError('connection lost'));
+      status.mockImplementationOnce(async () =>
+        statusResult({
+          ...(state === 'mismatched' ? { request_bid: 'other' } : {}),
+          operation_status: state === 'pending' ? 'pending' : 'issued',
+          ownership_current: state !== 'replaced',
+          rotation_enabled: false,
+        }),
+      );
+      await expect(
+        admission.create(
+          'course',
+          'lesson',
+          { ...target, webrtc_offer: 'sdp' },
+          current,
+        ),
+      ).rejects.toThrow('connection lost');
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(end.mock.calls).toEqual(
+        state === 'issued' ? [['session-1', 'connection_error']] : [],
+      );
+    },
+  );
+
+  it('uses the start of the GPT request as a conservative expiry bound', async () => {
+    const now = jest.spyOn(performance, 'now').mockReturnValue(0);
+    create.mockImplementationOnce(async () => {
+      now.mockReturnValue(4000);
+      return {
+        session_bid: 's',
+        webrtc_answer: 'sdp',
+        expires_at: '',
+        expires_in_ms: 5000,
+        heartbeat_interval_ms: 3000,
+      };
+    });
+    const session = await admission.create(
+      'course',
+      'lesson',
+      { ...target, webrtc_offer: 'sdp' },
+      current,
+    );
+    expect(session.expires_in_ms).toBe(1000);
   });
 
   it('generates a timestamped cryptographically random UUIDv7', () => {

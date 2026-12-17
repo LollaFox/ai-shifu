@@ -19,6 +19,7 @@ from flaskr.service.common.models import AppError
 from flaskr.service.config import config_overrides
 from flaskr.service.learn import live_follow_up_routes as routes
 from flaskr.service.learn import live_follow_up_session_store as session_store
+from flaskr.service.learn import live_providers as providers
 from flaskr.service.learn.gemini_live_token import (
     GEMINI_LIVE_CONSTRAINED_ENDPOINT,
     GeminiLiveEphemeralToken,
@@ -58,9 +59,9 @@ def prevent_background_startup_threads(
     worker = Mock()
     monkeypatch.delenv("AI_SHIFU_PRELOAD_MASTER", raising=False)
     monkeypatch.setattr(routes, "Thread", worker)
-    monkeypatch.setattr(routes, "_bounded_live_config", lambda *_keys: nullcontext())
-    monkeypatch.setattr(routes, "get_cached_config", Mock(side_effect=LookupError))
-    monkeypatch.setattr(routes, "has_explicit_env_override", lambda _key: False)
+    monkeypatch.setattr(providers, "_bounded_live_config", lambda *_keys: nullcontext())
+    monkeypatch.setattr(providers, "get_cached_config", Mock(side_effect=LookupError))
+    monkeypatch.setattr(providers, "has_explicit_env_override", lambda _key: False)
     with config_overrides({"GPT_LIVE_ENABLED": False}):
         yield worker
 
@@ -102,7 +103,7 @@ def _binding(**overrides: object) -> LiveFollowUpSessionBinding:
         "progress_record_bid": "progress-1",
         "preview_mode": False,
         "origin": "https://learn.example.com",
-        "model": routes.GEMINI_LIVE_MODEL_ID,
+        "model": providers.GEMINI_LIVE_MODEL_ID,
         "voice_name": "Kore",
         "language": "zh-CN",
         "learning_mode": "read",
@@ -133,8 +134,8 @@ def _route_app(monkeypatch: pytest.MonkeyPatch, *, enabled: bool = True) -> Flas
     def install_user() -> None:
         request.user = SimpleNamespace(user_id="user-1")
 
-    monkeypatch.setattr(routes, "is_gemini_live_enabled", lambda: enabled)
-    monkeypatch.setattr(routes, "_cached_live_enabled", lambda: enabled)
+    monkeypatch.setattr(providers, "is_gemini_live_enabled", lambda: enabled)
+    monkeypatch.setattr(providers, "_cached_live_enabled", lambda: enabled)
     monkeypatch.setattr(routes, "is_allowed_oauth_origin", lambda *_args: False)
     monkeypatch.setattr(
         routes, "live_follow_up_persistence_lock", lambda *_args: nullcontext()
@@ -197,8 +198,8 @@ def test_register_warms_guard_and_probe_returns_only_readiness(
         calls.append((app, enabled))
         return {"status": "warming", "retry_after_ms": 30000}
 
-    monkeypatch.setattr(routes, "live_follow_up_readiness", readiness)
-    monkeypatch.setattr(routes, "is_live_follow_up_model_available", lambda _: True)
+    monkeypatch.setattr(providers, "live_follow_up_readiness", readiness)
+    monkeypatch.setattr(providers, "is_live_follow_up_model_available", lambda _: True)
     app = _route_app(monkeypatch)
     assert calls == []
     routes._retry_live_follow_up_preparation(app)
@@ -229,7 +230,7 @@ def test_readiness_requires_discovered_live_model(
 ) -> None:
     from flaskr.api import llm
 
-    model = routes.GEMINI_LIVE_MODEL_ID
+    model = providers.GEMINI_LIVE_MODEL_ID
     # Without a Gemini key at startup, discovery leaves GEMINI_MODELS empty.
     monkeypatch.setattr(
         llm, "GEMINI_MODELS", [model] if provider_enabled and discovered else []
@@ -239,12 +240,12 @@ def test_readiness_requires_discovered_live_model(
     )
     monkeypatch.setattr(llm, "is_gemini_live_enabled", lambda: True)
     monkeypatch.setattr(
-        routes,
+        providers,
         "is_live_follow_up_model_available",
         llm.is_live_follow_up_model_available,
     )
     monkeypatch.setattr(
-        routes,
+        providers,
         "live_follow_up_readiness",
         lambda *_args, **_kwargs: {"status": redis_status},
     )
@@ -263,9 +264,11 @@ def test_readiness_preserves_closed_gate_without_model_lookup(
     monkeypatch: pytest.MonkeyPatch, status: str
 ) -> None:
     lookup = Mock()
-    monkeypatch.setattr(routes, "is_live_follow_up_model_available", lookup)
+    monkeypatch.setattr(providers, "is_live_follow_up_model_available", lookup)
     monkeypatch.setattr(
-        routes, "live_follow_up_readiness", lambda *_args, **_kwargs: {"status": status}
+        providers,
+        "live_follow_up_readiness",
+        lambda *_args, **_kwargs: {"status": status},
     )
     app = _route_app(monkeypatch)
     response = app.test_client().get("/api/learn/live-follow-up/readiness")
@@ -298,12 +301,14 @@ def test_startup_uses_effective_config_in_app_context(
         return str(flags[key]).lower()
 
     monkeypatch.setattr(live_follow_up_config, "get_config", effective_config)
-    monkeypatch.setattr(routes, "get_cached_config", effective_config)
+    monkeypatch.setattr(providers, "get_cached_config", effective_config)
     monkeypatch.setattr(
-        routes, "is_gemini_live_enabled", live_follow_up_config.is_gemini_live_enabled
+        providers,
+        "is_gemini_live_enabled",
+        live_follow_up_config.is_gemini_live_enabled,
     )
     monkeypatch.setattr(
-        routes,
+        providers,
         "live_follow_up_readiness",
         lambda app, *, enabled: calls.append((app, enabled)),
     )
@@ -320,7 +325,7 @@ def test_startup_config_failure_does_not_block_http_routes(
     app = Flask("unavailable-live-config")
 
     unavailable = Mock(side_effect=RuntimeError)
-    monkeypatch.setattr(routes, "is_gemini_live_enabled", unavailable)
+    monkeypatch.setattr(providers, "is_gemini_live_enabled", unavailable)
     routes.register_live_follow_up_routes(app)
     unavailable.assert_not_called()
     prevent_background_startup_threads.assert_called_once_with(
@@ -341,8 +346,8 @@ def test_background_preparation_recovers_from_error_and_disabled_fallback(
     enabled = Mock(side_effect=[RuntimeError, False, True])
     readiness = Mock(return_value={"status": "warming"})
     sleep = Mock()
-    monkeypatch.setattr(routes, "is_gemini_live_enabled", enabled)
-    monkeypatch.setattr(routes, "live_follow_up_readiness", readiness)
+    monkeypatch.setattr(providers, "is_gemini_live_enabled", enabled)
+    monkeypatch.setattr(providers, "live_follow_up_readiness", readiness)
     monkeypatch.setattr(routes.time, "sleep", sleep)
     routes._retry_live_follow_up_preparation(app)
     assert sleep.call_count == 2
@@ -391,16 +396,16 @@ def test_background_preparation_has_a_fixed_retry_budget(
 def test_explicitly_disabled_or_initialized_service_does_not_retry(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(routes, "is_gemini_live_enabled", lambda: False)
-    monkeypatch.setattr(routes, "has_explicit_env_override", lambda _key: True)
+    monkeypatch.setattr(providers, "is_gemini_live_enabled", lambda: False)
+    monkeypatch.setattr(providers, "has_explicit_env_override", lambda _key: True)
     readiness = Mock()
     sleep = Mock()
     monkeypatch.setattr(routes.time, "sleep", sleep)
-    monkeypatch.setattr(routes, "live_follow_up_readiness", readiness)
+    monkeypatch.setattr(providers, "live_follow_up_readiness", readiness)
     routes._retry_live_follow_up_preparation(Flask("disabled-live-startup"))
     readiness.assert_not_called()
     sleep.assert_not_called()
-    monkeypatch.setattr(routes, "is_gemini_live_enabled", lambda: True)
+    monkeypatch.setattr(providers, "is_gemini_live_enabled", lambda: True)
     readiness.return_value = {"status": "warming"}
     routes._retry_live_follow_up_preparation(Flask("warming-live-startup"))
     sleep.assert_not_called()
@@ -447,17 +452,17 @@ def _stub_session_access(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _stub_session_validation(monkeypatch: pytest.MonkeyPatch) -> None:
     _stub_session_access(monkeypatch)
-    monkeypatch.setattr(routes, "is_live_follow_up_model_available", lambda _: True)
+    monkeypatch.setattr(providers, "is_live_follow_up_model_available", lambda _: True)
     monkeypatch.setattr(
         routes,
         "_resolve_live_config",
         lambda *_args, **_kwargs: (
-            SimpleNamespace(ask_model=routes.GEMINI_LIVE_MODEL_ID),
+            SimpleNamespace(ask_model=providers.GEMINI_LIVE_MODEL_ID),
             "Kore",
         ),
     )
     monkeypatch.setattr(
-        routes,
+        providers,
         "get_config",
         lambda name, default=None: (
             "test-gemini-key" if name == "GEMINI_API_KEY" else default
@@ -575,12 +580,12 @@ def test_disabled_or_unavailable_model_stops_before_token_mint(
     for enabled, available in ((False, True), (True, False)):
         app = _route_app(monkeypatch, enabled=enabled)
         monkeypatch.setattr(
-            routes,
+            providers,
             "is_live_follow_up_model_available",
             lambda _model, value=available: value,
         )
         monkeypatch.setattr(
-            routes,
+            providers,
             "mint_gemini_live_ephemeral_token",
             lambda **_kwargs: pytest.fail("invalid request reached token mint"),
         )
@@ -623,7 +628,7 @@ def test_session_mints_constrained_token_and_returns_no_internal_ws_or_cookie(
     app = _route_app(monkeypatch)
     _stub_session_validation(monkeypatch)
     monkeypatch.setattr(
-        routes,
+        providers,
         "get_config",
         lambda name, default=None: {
             api_key_env: "test-gemini-key",
@@ -640,7 +645,7 @@ def test_session_mints_constrained_token_and_returns_no_internal_ws_or_cookie(
         lambda *_args, **kwargs: admitted.append(kwargs) or _admission(),
     )
     monkeypatch.setattr(
-        routes,
+        providers,
         "mint_gemini_live_ephemeral_token",
         lambda **kwargs: minted.append(kwargs) or _token(kwargs["current_time"]),
     )
@@ -680,7 +685,7 @@ def test_session_mints_constrained_token_and_returns_no_internal_ws_or_cookie(
         {
             "api_key": "test-gemini-key",
             "api_base_url": api_base_url,
-            "model": routes.GEMINI_LIVE_MODEL_ID,
+            "model": providers.GEMINI_LIVE_MODEL_ID,
             "voice_name": "Kore",
             "system_instruction": "private system instruction",
             "include_initial_history": True,
@@ -703,7 +708,7 @@ def test_relative_lifetime_clock_failure_keeps_issued_operation_without_disclosi
     app = _route_app(monkeypatch)
     _stub_session_validation(monkeypatch)
     monkeypatch.setattr(
-        routes,
+        providers,
         "mint_gemini_live_ephemeral_token",
         lambda **kwargs: _token(kwargs["current_time"]),
     )
@@ -749,7 +754,7 @@ def test_session_releases_capacity_when_token_or_redis_fails(
     lease = _stored_session().lease
     released: list[LiveFollowUpCapacityLease] = []
     monkeypatch.setattr(
-        routes,
+        providers,
         "mint_gemini_live_ephemeral_token",
         lambda **kwargs: (
             (_ for _ in ()).throw(failure)
@@ -794,7 +799,7 @@ def test_session_rejects_a_token_outside_its_reserved_deadlines(
             **{changed_field: getattr(token, changed_field) + timedelta(seconds=1)},
         )
 
-    monkeypatch.setattr(routes, "mint_gemini_live_ephemeral_token", mismatched_token)
+    monkeypatch.setattr(providers, "mint_gemini_live_ephemeral_token", mismatched_token)
     monkeypatch.setattr(
         routes,
         "complete_admission",
@@ -828,7 +833,7 @@ def test_capacity_limit_is_bounded_before_token_mint(
         ),
     )
     monkeypatch.setattr(
-        routes,
+        providers,
         "mint_gemini_live_ephemeral_token",
         lambda **_kwargs: pytest.fail("capacity rejection reached token mint"),
     )
@@ -970,7 +975,7 @@ def test_disabled_flag_allows_an_issued_session_to_finish(
 
 @pytest.mark.parametrize(
     ("model", "voice"),
-    [(routes.GEMINI_LIVE_MODEL_ID, "Kore"), ("gpt-live-1.1", "stone")],
+    [(providers.GEMINI_LIVE_MODEL_ID, "Kore"), ("gpt-live-1.1", "stone")],
 )
 def test_turn_report_is_bounded_persisted_and_marked_non_billable_downstream(
     monkeypatch: pytest.MonkeyPatch,
@@ -1607,7 +1612,7 @@ def test_status_only_reads_original_bound_metadata_even_when_live_disabled(
         "mint_gemini_live_ephemeral_token",
     ):
         monkeypatch.setattr(
-            routes,
+            providers if name == "mint_gemini_live_ephemeral_token" else routes,
             name,
             lambda *_a, **_k: pytest.fail("status reached mint/content preparation"),
         )
@@ -1708,7 +1713,7 @@ def test_v2_admission_rejection_is_bounded_data_without_provider_call(
         routes, "begin_admission", lambda *_a, **_k: AdmissionResult(expected)
     )
     monkeypatch.setattr(
-        routes,
+        providers,
         "mint_gemini_live_ephemeral_token",
         lambda **_k: pytest.fail("rejection minted token"),
     )
@@ -1765,7 +1770,7 @@ def gpt_session(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[Flask, Mock]]
         )
     monkeypatch.setattr(context, "find_follow_up_element_rows", lambda *_: history)
     monkeypatch.setattr(
-        routes,
+        providers,
         "mint_gemini_live_ephemeral_token",
         lambda **_kwargs: pytest.fail("GPT cannot fall back to Gemini"),
     )
@@ -1859,9 +1864,9 @@ def test_gpt_readiness_needs_no_gemini_discovery_or_paid_setup(
 ) -> None:
     app, post = gpt_session
     readiness = Mock(return_value={"status": "ready"})
-    monkeypatch.setattr(routes, "live_follow_up_readiness", readiness)
+    monkeypatch.setattr(providers, "live_follow_up_readiness", readiness)
     monkeypatch.setattr(
-        routes,
+        providers,
         "is_live_follow_up_model_available",
         lambda model: (
             model == "gpt-live-1.1" or pytest.fail("Unexpected Gemini lookup")
@@ -1881,19 +1886,19 @@ def test_gemini_session_gets_legacy_and_google_history_but_no_gpt_turns(
     app, post = gpt_session
     info = SimpleNamespace(
         ask_mode=1,
-        ask_model=routes.GEMINI_LIVE_MODEL_ID,
+        ask_model=providers.GEMINI_LIVE_MODEL_ID,
         ask_prompt="",
         ask_provider_config={},
     )
     monkeypatch.setattr(routes, "get_follow_up_info_v2", lambda *_a, **_k: info)
-    monkeypatch.setattr(routes, "is_gemini_live_enabled", lambda: True)
+    monkeypatch.setattr(providers, "is_gemini_live_enabled", lambda: True)
     monkeypatch.setattr(
-        routes,
+        providers,
         "is_live_follow_up_model_available",
         lambda model: model == info.ask_model,
     )
     monkeypatch.setattr(
-        routes,
+        providers,
         "mint_gemini_live_ephemeral_token",
         lambda **kwargs: _token(kwargs["current_time"]),
     )
@@ -2008,7 +2013,7 @@ def test_v2_success_binds_metadata_before_returning_one_original_token(
         lambda _app, operation, **_k: operations.append(operation) or _admission(),
     )
     monkeypatch.setattr(
-        routes,
+        providers,
         "mint_gemini_live_ephemeral_token",
         lambda **kwargs: _token(kwargs["current_time"]),
     )
@@ -2042,7 +2047,7 @@ def test_v2_late_provider_cannot_disclose_after_operation_cancelled(
     app = _route_app(monkeypatch)
     _stub_session_validation(monkeypatch)
     monkeypatch.setattr(
-        routes,
+        providers,
         "mint_gemini_live_ephemeral_token",
         lambda **kwargs: _token(kwargs["current_time"]),
     )
@@ -2060,7 +2065,7 @@ def test_provider_wait_timeout_preserves_uncertain_reservation(
     _stub_session_validation(monkeypatch)
     failures: list[dict[str, object]] = []
     monkeypatch.setattr(
-        routes,
+        providers,
         "mint_gemini_live_ephemeral_token",
         lambda **_k: (_ for _ in ()).throw(GeminiLiveTokenTimeoutError("bounded")),
     )
@@ -2105,7 +2110,7 @@ def test_failed_successor_response_preserves_its_revision_for_the_next_replaceme
     app = _route_app(monkeypatch)
     _stub_session_validation(monkeypatch)
     monkeypatch.setattr(
-        routes,
+        providers,
         "mint_gemini_live_ephemeral_token",
         lambda **_k: (_ for _ in ()).throw(GeminiLiveTokenError("bounded")),
     )
@@ -2127,7 +2132,7 @@ def test_failed_successor_response_preserves_its_revision_for_the_next_replaceme
         lambda _app, operation, **_k: seen.append(operation) or _admission(),
     )
     monkeypatch.setattr(
-        routes,
+        providers,
         "mint_gemini_live_ephemeral_token",
         lambda **kwargs: _token(kwargs["current_time"]),
     )

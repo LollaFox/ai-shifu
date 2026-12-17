@@ -1,5 +1,6 @@
 import {
   createLiveFollowUpSession,
+  endLiveFollowUpSession,
   getLiveFollowUpOperationStatus,
   getLiveFollowUpOwner,
   LIVE_FOLLOW_UP_CAPACITY_ERROR_CODE,
@@ -44,6 +45,24 @@ const controlFailure = (result: LiveFollowUpOperationResult) =>
     result.capacity_scopes,
   );
 
+// A lost SDP answer cannot be replayed. Release only the binding for
+// this exact offer. The server still enforces its outstanding credential cap.
+async function retireLostOffer(
+  status: LiveFollowUpOperationResult,
+  requestBid: string,
+) {
+  if (
+    status.request_bid === requestBid &&
+    status.operation_status === 'issued' &&
+    status.ownership_current &&
+    status.admission_revision &&
+    status.session_bid
+  )
+    await endLiveFollowUpSession(status.session_bid, 'connection_error').catch(
+      () => {},
+    );
+}
+
 /** Keeps only request identity across media teardown, never tokens or content. */
 export class LiveFollowUpSessionAdmission {
   private lastRequest: PendingRequest | null = null;
@@ -55,6 +74,7 @@ export class LiveFollowUpSessionAdmission {
     outlineBid: string,
     payload: LiveFollowUpSessionRequest & { webrtc_offer: string },
     isCurrent: () => boolean,
+    onReason?: (reason: 'user_start' | 'takeover') => void,
   ): Promise<GptLiveSession>;
   create(
     shifuBid: string,
@@ -196,12 +216,13 @@ export class LiveFollowUpSessionAdmission {
       const requestBid = createLiveFollowUpRequestBid(
         Date.now() + this.clockOffsetMs,
       );
+      const issuedAfter = performance.now();
       this.lastRequest = {
         shifuBid,
         outlineBid,
         requestBid,
         target,
-        startedAt: performance.now(),
+        startedAt: issuedAfter,
       };
       const result = await createLiveFollowUpSession(shifuBid, outlineBid, {
         ...target,
@@ -219,19 +240,22 @@ export class LiveFollowUpSessionAdmission {
           // Keep the previous owner; an unknown transport failure is different.
           this.lastRequest = previous;
         } else if (
-          owner.rotation_enabled &&
-          serial === this.serial &&
-          isCurrent() &&
-          performance.now() < deadline
+          payload.webrtc_offer ||
+          (owner.rotation_enabled &&
+            serial === this.serial &&
+            isCurrent() &&
+            performance.now() < deadline)
         ) {
           // A lost response may already have disclosed a credential. Inspect
           // metadata only; never repeat minting or cache/recover bearer tokens.
-          await getLiveFollowUpOperationStatus(
+          const status = await getLiveFollowUpOperationStatus(
             shifuBid,
             outlineBid,
             requestBid,
             target,
           ).catch(() => undefined);
+          if (payload.webrtc_offer && status)
+            await retireLostOffer(status, requestBid);
         }
         throw error;
       });
@@ -245,6 +269,14 @@ export class LiveFollowUpSessionAdmission {
         // own session. It must not overwrite a later request's recovery identity.
         if (serial === this.serial && result.request_bid === undefined) {
           this.lastRequest = null;
+        }
+        if (
+          'webrtc_answer' in result &&
+          typeof result.expires_in_ms === 'number'
+        ) {
+          // The server sampled the remaining lifetime during this request.
+          // Bound playback conservatively, even on a delayed HTTP response.
+          result.expires_in_ms -= performance.now() - issuedAfter;
         }
         return owner.rotation_enabled
           ? {
@@ -271,6 +303,7 @@ export class LiveFollowUpSessionAdmission {
         }
         throw controlFailure(result);
       }
+      if (payload.webrtc_offer) await retireLostOffer(result, requestBid);
       throw new LiveFollowUpControlError(
         result.operation_status === 'pending' ? 'pending' : 'response_lost',
         result.retry_after_ms,

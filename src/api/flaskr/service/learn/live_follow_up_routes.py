@@ -17,25 +17,16 @@ from urllib.parse import urlsplit, urlunsplit
 
 from flask import Flask, Response, request
 from flaskr.api.langfuse import get_request_id
-from flaskr.api.llm import is_live_follow_up_model_available
-from flaskr.common.config import has_explicit_env_override
 from flaskr.common.http import make_common_response, sensitive_body
 from flaskr.common.shifu_context import with_shifu_context
 from flaskr.i18n import get_current_language
 from flaskr.service.common import raise_error
 from flaskr.service.common.models import AppError, raise_param_error
-from flaskr.service.config import (
-    config_cache_client,
-    config_overrides,
-    get_cached_config,
-    get_config,
-    has_config_override,
-)
+from flaskr.service.learn import live_providers
 from flaskr.service.learn.agent.lesson_source import resolve_lesson_source
 from flaskr.service.learn.ask.context import (
     build_follow_up_conversation_context,
 )
-from flaskr.service.learn.gemini_live_token import mint_gemini_live_ephemeral_token
 from flaskr.service.learn.learn_dtos import LearnOutlineItemInfoDTO, OutlineType
 from flaskr.service.learn.learn_funcs import get_outline_item_tree
 from flaskr.service.learn.live_follow_up_admission import (
@@ -49,8 +40,6 @@ from flaskr.service.learn.live_follow_up_admission import (
     discover_admission_owner,
     fail_admission,
     legacy_request_bid,
-    live_follow_up_readiness,
-    live_follow_up_readiness_client,
     request_timestamp_ms,
     retire_admission,
     retirement_receipt,
@@ -59,10 +48,7 @@ from flaskr.service.learn.live_follow_up_capacity import (
     LiveFollowUpCapacityError,
 )
 from flaskr.service.learn.live_follow_up_config import (
-    GEMINI_LIVE_MODEL_ID,
-    is_gemini_live_enabled,
     is_gemini_live_rotation_enabled,
-    is_gpt_live_enabled,
     is_live_follow_up_model,
     live_provider,
     normalize_live_follow_up_provider_config,
@@ -93,7 +79,9 @@ from flaskr.service.learn.live_follow_up_session_store import (
     touch_live_follow_up_session,
 )
 from flaskr.service.learn.live_follow_up_trace import LiveFollowUpTrace
-from flaskr.service.learn.live_providers import resolve_live_transport
+from flaskr.service.learn.live_providers import (
+    prepare_live_follow_up as _prepare_live_follow_up,
+)
 from flaskr.service.learn.live_transport import (
     LiveConnection,
     LiveHistoryTurn,
@@ -112,8 +100,6 @@ from flaskr.util.uuid import generate_id
 from sqlalchemy import or_
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
-
     from flaskr.service.learn.agent.lesson_source import ResolvedLessonSource
 
 LIVE_FOLLOW_UP_SESSION_SECONDS = 15 * 60
@@ -250,7 +236,11 @@ def _load_anchor(
         )
         .first()
     )
-    if row is None or not str(row.progress_record_bid or "").strip():
+    if (
+        row is None
+        or row.element_type in {"ask", "answer"}
+        or not str(row.progress_record_bid or "").strip()
+    ):
         raise_param_error("anchor_element_bid")
     return row
 
@@ -281,7 +271,7 @@ def _resolve_live_config(
         raise_param_error("follow_up")
     if not is_live_follow_up_model(follow_up_info.ask_model):
         raise_param_error("follow_up_model")
-    if not is_live_follow_up_model_available(follow_up_info.ask_model):
+    if not live_providers.is_live_follow_up_model_available(follow_up_info.ask_model):
         raise LiveFollowUpModelUnavailableError
     provider_config = get_effective_ask_provider_config(
         follow_up_info.ask_provider_config
@@ -599,53 +589,6 @@ def _failed_operation_response(
     return raise_param_error("live_follow_up")
 
 
-@contextlib.contextmanager
-def _bounded_live_config(*keys: str) -> Iterator[None]:
-    if all(
-        has_explicit_env_override(key) or has_config_override(key)
-        for key in keys or ("GEMINI_LIVE_ENABLED",)
-    ):
-        yield
-    else:
-        with (
-            live_follow_up_readiness_client() as client,
-            config_cache_client(client, cache_absence=True),
-        ):
-            yield
-
-
-def _cached_live_enabled() -> bool:
-    with _bounded_live_config():
-        value = get_cached_config("GEMINI_LIVE_ENABLED", default=False)
-    with config_overrides({"GEMINI_LIVE_ENABLED": value}):
-        return is_gemini_live_enabled()
-
-
-def _prepare_live_follow_up(app: Flask) -> bool:
-    """Return whether preparation is done or Live is explicitly disabled."""
-    try:
-        with app.app_context(), _bounded_live_config():
-            enabled = is_gemini_live_enabled()
-            with _bounded_live_config("GPT_LIVE_ENABLED", "OPENAI_API_KEY"):
-                gpt_enabled = is_gpt_live_enabled()
-            enabled = enabled or gpt_enabled
-            if not enabled and has_explicit_env_override("GEMINI_LIVE_ENABLED"):
-                return True
-            if not enabled:
-                # Only a confirmed cached value/DB absence can settle disabled;
-                # a transient DB failure fallback has neither and keeps retrying.
-                value = get_cached_config("GEMINI_LIVE_ENABLED", default=False)
-                with config_overrides({"GEMINI_LIVE_ENABLED": value}):
-                    enabled = is_gemini_live_enabled()
-                if not enabled:
-                    return True
-            status = live_follow_up_readiness(app, enabled=enabled)["status"]
-            # A warming marker is already initialized; no need to wait for its deadline.
-            return status in {"ready", "warming"}
-    except Exception:
-        return False
-
-
 @dataclass
 class _LiveReadinessTask:
     lock: Lock = field(default_factory=Lock)
@@ -713,21 +656,9 @@ def register_live_follow_up_routes(
     @app.route(path_prefix + "/live-follow-up/readiness", methods=["GET"])
     def live_follow_up_readiness_api() -> Response:
         try:
-            if request.args.get("provider") == "openai":
-                with _bounded_live_config("GPT_LIVE_ENABLED", "OPENAI_API_KEY"):
-                    enabled = is_gpt_live_enabled(cached=True)
-                return _make_live_response(
-                    live_follow_up_readiness(app, enabled=enabled)
-                )
-            enabled = _cached_live_enabled()
-            # Reuse the resolved flag so the capability check cannot re-enter
-            # the shared unbounded config cache or its DB fallback.
-            with config_overrides({"GEMINI_LIVE_ENABLED": enabled}):
-                readiness = live_follow_up_readiness(app, enabled=enabled)
-                if readiness["status"] in {"ready", "warming"} and not (
-                    is_live_follow_up_model_available(GEMINI_LIVE_MODEL_ID)
-                ):
-                    readiness = {"status": "unavailable", "retry_after_ms": 30_000}
+            readiness = live_providers.provider_readiness(
+                app, request.args.get("provider")
+            )
         except LookupError:
             # Expired DB-backed flags need repopulation even after successful
             # startup. This schedules at most one rate-limited background task.
@@ -788,13 +719,7 @@ def register_live_follow_up_routes(
     ) -> Response:
         # Non-minting status recovery deliberately bypasses this course-context
         # resolver: an old course's later removal cannot strand owned metadata.
-        # The offer determines which preflight can run without accessing a
-        # course. The authorized course version must independently match it.
-        if "webrtc_offer" not in payload:
-            if not is_gemini_live_enabled():
-                raise_param_error("live_follow_up")
-            if not is_live_follow_up_model_available(GEMINI_LIVE_MODEL_ID):
-                raise_param_error("follow_up_model")
+        live_providers.preflight_live_request(payload)
         user_bid = _request_user_bid()
         if not user_bid:
             raise_error("server.user.userNotLogin")
@@ -847,11 +772,8 @@ def register_live_follow_up_routes(
             )
         except LiveFollowUpModelUnavailableError:
             raise_param_error("follow_up_model")
-        transport = resolve_live_transport(
-            follow_up_info.ask_model,
-            payload,
-            get_config,
-            mint_gemini_live_ephemeral_token,
+        transport = live_providers.resolve_live_transport(
+            follow_up_info.ask_model, payload
         )
 
         session_bid = generate_id(app)

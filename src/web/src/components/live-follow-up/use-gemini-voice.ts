@@ -1268,10 +1268,11 @@ export const useGeminiVoice = ({
             !retainedAudio,
           );
         };
-        // New takeovers snapshot durable server history; a dead old page cannot
-        // be required to complete its last HTTP report before the learner speaks.
+        // Manual starts on this page always wait for its own closing writer.
+        // A rotating renewal can still use the existing durable snapshot.
         sessionPromise =
-          !takeoverPolicyRef.current && lastFinalizationRef.current
+          (!retainedAudio || !takeoverPolicyRef.current) &&
+          lastFinalizationRef.current
             ? lastFinalizationRef.current.then(async saved => {
                 if (!saved) {
                   if (attemptRef.current?.generation !== generation)

@@ -1171,6 +1171,34 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
     },
   );
 
+  it('waits for Gemini voice finalization before manual restart with rotation enabled', async () => {
+    enableTakeover();
+    render(<Harness />);
+    const mic = screen.getByRole('button', { name: 'microphone' });
+    fireEvent.click(mic);
+    await waitFor(() => expect(mockSockets).toHaveLength(1));
+    act(() => mockSockets[0].open());
+    await makeReady();
+    const stopped = createDeferred<void>();
+    mockAudio.stop.mockReturnValueOnce(stopped.promise);
+    fireEvent.click(screen.getByRole('button', { name: 'end' }));
+    const probes = mockOwner.mock.calls.length;
+    await act(async () => {
+      fireEvent.click(mic);
+    });
+    expect(mockOwner).toHaveBeenCalledTimes(probes);
+    mockOwner.mockResolvedValue({
+      operation_status: 'retired',
+      admission_revision: 'revision-1',
+      rotation_enabled: true,
+    });
+    await act(async () => stopped.resolve());
+    await waitFor(() => expect(mockSockets).toHaveLength(2));
+    expect(mockEndSession.mock.invocationCallOrder[0]).toBeLessThan(
+      mockCreateSession.mock.invocationCallOrder[1],
+    );
+  });
+
   it('allows a new anchor microphone click to retire an already open microphone', async () => {
     mockControlledAdmission();
     const { rerender } = render(<Harness />);

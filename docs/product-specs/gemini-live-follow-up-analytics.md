@@ -64,13 +64,16 @@ denominator. An accepted GPT Start counts one attempt and one terminal result.
 An applied mute toggle counts once, including unmute. Explicit resume reuses
 the connection. Count one end per connected session including a paused session.
 Use `timeout` for scheduled expiry and `connection_error` for a dropped peer.
-Only playback with a paired question contributes to exchange share. Delivery
-failures cannot change saving, audio, controls or history.
+Only playback with a paired question contributes to exchange share. GPT
+estimates playback from the local audio signal during each caption interval.
+When an interruption cuts a caption short, only the estimated complete word
+prefix counts. Caption delivery alone never counts. Delivery failures cannot
+change saving, audio, controls or history.
 
 The historical keyboard and renewal sections below apply only to Gemini.
 For either provider, a current session now blocks other Start controls even
 where server rotation is enabled. A retired revision can still be replaced.
-The browser waits for the preceding GPT transcript before a manual restart.
+Both providers wait for the preceding transcript on a manual restart from the same page.
 The restricted GPT WebRTC channel never accepts keyboard questions.
 
 ## Population, triggers, and deduplication

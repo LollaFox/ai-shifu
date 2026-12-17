@@ -14,6 +14,7 @@ from flaskr.service.config import funcs
 from flaskr.service.learn import live_follow_up_admission as admission
 from flaskr.service.learn import live_follow_up_config as config
 from flaskr.service.learn import live_follow_up_routes as routes
+from flaskr.service.learn import live_providers as providers
 from redis import Redis
 
 
@@ -101,7 +102,7 @@ def test_unresponsive_redis_is_bounded_before_flag_lookup_and_recovery(
     )
     monkeypatch.setattr(admission, "_require_redis", lambda: source)
     monkeypatch.setattr(routes, "Thread", Mock())
-    monkeypatch.setattr(routes, "has_explicit_env_override", lambda _: False)
+    monkeypatch.setattr(providers, "has_explicit_env_override", lambda _: False)
     monkeypatch.setattr(funcs, "has_explicit_env_override", lambda _: False)
     shared = Mock()
     monkeypatch.setattr(funcs, "redis", shared)
@@ -133,24 +134,24 @@ def test_readiness_never_reenters_shared_config_or_database(
     monkeypatch: pytest.MonkeyPatch, cached: str | None, provider: str
 ) -> None:
     monkeypatch.setattr(routes, "Thread", Mock())
-    monkeypatch.setattr(routes, "has_explicit_env_override", lambda _: False)
+    monkeypatch.setattr(providers, "has_explicit_env_override", lambda _: False)
     monkeypatch.setattr(funcs, "has_explicit_env_override", lambda _: False)
     client = Mock()
     client.get.return_value = cached
     monkeypatch.setattr(
-        routes, "live_follow_up_readiness_client", lambda: nullcontext(client)
+        providers, "live_follow_up_readiness_client", lambda: nullcontext(client)
     )
     shared = Mock()
     monkeypatch.setattr(funcs, "redis", shared)
     monkeypatch.setattr(
-        routes,
+        providers,
         "live_follow_up_readiness",
         lambda *_args, **_kwargs: {"status": "ready"},
     )
     # The actual flag resolver inside capability validation must use the
     # request-local resolved override, not shared Redis after its client closes.
     monkeypatch.setattr(
-        routes,
+        providers,
         "is_live_follow_up_model_available",
         lambda _: config.is_gemini_live_enabled(),
     )
@@ -179,14 +180,14 @@ def test_expired_flag_repopulates_without_sync_db_or_duplicate_refresh(
     monkeypatch.setattr(routes.time, "monotonic", lambda: clock[0])
     workers = Mock()
     monkeypatch.setattr(routes, "Thread", workers)
-    monkeypatch.setattr(routes, "has_explicit_env_override", lambda _: False)
+    monkeypatch.setattr(providers, "has_explicit_env_override", lambda _: False)
     monkeypatch.setattr(funcs, "has_explicit_env_override", lambda _: False)
     monkeypatch.setattr(
         funcs, "get_config_from_common", lambda _key, default=None: default
     )
     client = InMemoryCacheProvider()
     monkeypatch.setattr(
-        routes, "live_follow_up_readiness_client", lambda: nullcontext(client)
+        providers, "live_follow_up_readiness_client", lambda: nullcontext(client)
     )
     model = Mock()
     query = model.query.filter.return_value.order_by.return_value.first
@@ -204,12 +205,12 @@ def test_expired_flag_repopulates_without_sync_db_or_duplicate_refresh(
     query.side_effect = lookup
     monkeypatch.setattr(funcs, "Config", model)
     monkeypatch.setattr(
-        routes,
+        providers,
         "live_follow_up_readiness",
         lambda *_args, enabled: {"status": "ready" if enabled else "disabled"},
     )
     monkeypatch.setattr(
-        routes,
+        providers,
         "is_live_follow_up_model_available",
         lambda _: config.is_gemini_live_enabled(),
     )
