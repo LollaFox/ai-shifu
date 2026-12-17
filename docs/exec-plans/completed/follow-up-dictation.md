@@ -12,7 +12,7 @@ owns the interaction and analytics contract.
 - [x] 2026-12-17 07:35 UTC — Added bounded transcription and recording controls.
 - [x] 2026-12-17 07:41 UTC — Verified submission, cancellation, limits and lesson access.
 
-- [x] 2026-12-17 08:58 UTC — Matched the text and Live frames and confirmed the separate lesson-answer path.
+- [x] 2026-12-17 08:58 UTC — Verified that dictation fits the existing composer and identified the separate lesson-answer path.
 - [x] 2026-12-17 09:03 UTC — Enabled dictation on editable lesson answers and required a configured model.
 - [x] 2026-12-17 09:07 UTC — Verified eligibility, unchanged answer width, delivery and Voice Chat independence.
 

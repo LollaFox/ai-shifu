@@ -32,10 +32,9 @@ Choice-only, system, feedback, print and read-only controls are excluded.
 | Transcribing | Show progress and keep X available to discard | Hide Stop | Disable Send |
 | Voice Chat | Existing conversation controls | Filled mic mutes the learner. Crossed mic unmutes | X ends the conversation |
 
-Text and Live follow-ups start at 34px high for one line of text, including
-the 1px border on each side of the 32px row. The frame grows as the learner
-types more lines or adds images. Starting dictation preserves the current
-height and width through microphone setup, recording and transcription.
+Dictation uses the existing follow-up and lesson-answer frames. Starting
+dictation preserves their width and height through microphone setup,
+recording and transcription, including wrapped text and attachments.
 When the transcript arrives, the draft can grow to fit the new text.
 The discard button takes the upload position, Stop takes the microphone
 position and Send stays on the right in left-to-right layouts.

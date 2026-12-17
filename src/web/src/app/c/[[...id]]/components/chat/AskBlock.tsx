@@ -973,30 +973,29 @@ export default function AskBlock({
               mobile={mobileStyle}
             />
           ) : (
-            <>
-              <MarkdownFlowInput
-                showImageInput={!isLive}
-                imageInput={
-                  !isLive
-                    ? { ...imageInput, disabled: isStreamingRef.current }
-                    : undefined
-                }
-                disabled={isLive}
-                locale={markdownFlowLocale}
-                lang=''
-                placeholder={t('module.chat.askContent')}
-                value={inputValue}
-                onChange={handleInputChange}
-                onSend={() => void submit(inputValue)}
-                sendShortcut={mobileStyle ? 'none' : 'enter'}
-                className={cn(
-                  styles.inputGroup,
-                  isStreamingRef.current ? styles.isSending : '',
-                )}
-              />
-              {dictateButton}
-            </>
+            <MarkdownFlowInput
+              showImageInput={!isLive}
+              imageInput={
+                !isLive
+                  ? { ...imageInput, disabled: isStreamingRef.current }
+                  : undefined
+              }
+              disabled={isLive}
+              locale={markdownFlowLocale}
+              lang=''
+              placeholder={t('module.chat.liveVoicePlaceholder')}
+              title={t('module.chat.askContent')}
+              value={inputValue}
+              onChange={handleInputChange}
+              onSend={() => void submit(inputValue)}
+              sendShortcut={mobileStyle ? 'none' : 'enter'}
+              className={cn(
+                styles.inputGroup,
+                isStreamingRef.current ? styles.isSending : '',
+              )}
+            />
           )}
+          {!isLive && dictateButton}
         </DictationFrame>
         {isLive && liveVoice ? (
           <LiveVoiceFollowUpControls
