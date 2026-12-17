@@ -172,6 +172,7 @@ def build_follow_up_element_history(
     max_history_messages: int,
     *,
     quotation_messages: list[str] | None = None,
+    live_provider: str | None = None,
 ) -> list[dict[str, str]] | None:
     """Build anchor-bound history from canonical or legacy sidecar elements."""
     if anchor_element is None or not isinstance(follow_up_elements, (list, tuple)):
@@ -191,6 +192,12 @@ def build_follow_up_element_history(
     for row in follow_up_elements:
         element_type = str(getattr(row, "element_type", "") or "")
         payload = _deserialize_payload(getattr(row, "payload", "") or "")
+        if (
+            live_provider
+            and payload.interaction_mode == "live_voice"
+            and payload.live_provider != live_provider
+        ):
+            continue
         if element_type == "ask" and is_complete_follow_up_asks(payload.asks):
             legacy_ask_element = row
             continue
@@ -344,6 +351,7 @@ def load_follow_up_history(
     element_rows_loader: Callable[[str, str], list[object]] | None = None,
     generated_block_model: object | None = None,
     quotation_messages: list[str] | None = None,
+    live_provider: str | None = None,
 ) -> list[dict[str, str]]:
     """Load prior classroom turns, the selected anchor and its recent sidecar."""
     history_limit = max(0, int(max_history_messages))
@@ -369,7 +377,11 @@ def load_follow_up_history(
         follow_up_elements,
         history_limit,
         quotation_messages=quotation_messages,
+        live_provider=live_provider,
     )
+    if live_provider and anchor_element is None:
+        # Never use the unscoped block fallback for a missing Live passage.
+        return []
     if anchor_element is not None:
         anchor_content = str(anchor_element.content_text or "")
         if element_history is None:
@@ -421,6 +433,7 @@ def build_follow_up_conversation_context(
     runtime_profiles: dict[str, Any] | None = None,
     anchor_element_bid: str = "",
     max_history_messages: int = 10,
+    live_provider: str | None = None,
     latest_element_loader: Callable[[str], object | None] | None = None,
     element_rows_loader: Callable[[str, str], list[object]] | None = None,
     generated_block_model: object | None = None,
@@ -511,6 +524,7 @@ def build_follow_up_conversation_context(
         element_rows_loader=element_rows_loader,
         generated_block_model=generated_block_model,
         quotation_messages=quotation_messages,
+        live_provider=live_provider,
     )
     llm_messages = [{"role": "system", "content": system_instruction}, *history]
     provider_messages = list(history)

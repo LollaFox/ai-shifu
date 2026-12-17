@@ -1,4 +1,4 @@
-"""Persist transcript-only Gemini Live turns and non-billable client usage."""
+"""Persist transcript-only Live turns and non-billable client usage."""
 
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ from flaskr.service.shifu.consts import (
 )
 from sqlalchemy import func, text
 
-from .live_follow_up_config import GEMINI_LIVE_MODEL_ID
+from .live_follow_up_config import GEMINI_LIVE_MODEL_ID, live_provider
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -74,7 +74,7 @@ def live_follow_up_persistence_lock(
             connection.invalidate()
             raise
         if acquired != 1:
-            message = "Gemini Live persistence is busy"
+            message = "Live persistence is busy"
             raise LiveFollowUpPersistenceError(message)
         try:
             # Do not reuse a request's pre-lock repeatable-read snapshot.
@@ -91,7 +91,7 @@ def live_follow_up_persistence_lock(
                 # Cleanup cannot turn a durable write into a reported failure.
                 with contextlib.suppress(Exception):
                     connection.invalidate()
-                app.logger.warning("Gemini Live persistence lock cleanup failed")
+                app.logger.warning("Live persistence lock cleanup failed")
             except BaseException:
                 connection.invalidate()
                 raise
@@ -122,6 +122,7 @@ class LiveTurnPersistenceContext:
     request_id: str = ""
     trace_id: str = ""
     source_is_draft: bool = False
+    model: str = GEMINI_LIVE_MODEL_ID
 
 
 @dataclass(frozen=True)
@@ -155,7 +156,7 @@ def load_persisted_live_follow_up_turn(
     usage_bid = deterministic_live_turn_bid(session_bid, turn_index, "usage")
     usage = BillUsageRecord.query.filter(BillUsageRecord.usage_bid == usage_bid).first()
     if usage is None:
-        message = "Gemini Live durable turn is unavailable"
+        message = "Live durable turn is unavailable"
         raise LiveFollowUpPersistenceError(message)
     # Usage is written only after the history transaction. Usage-only turns
     # deliberately have no generated block and must stay history-free on retry.
@@ -187,6 +188,7 @@ def _base_element_payload(
         anchor_element_bid=context.anchor_element_bid,
         ask_element_bid=ask_element_bid,
         interaction_mode="live_voice",
+        live_provider=live_provider(context.model),
         live_session_bid=context.session_bid,
         live_turn_index=int(turn.turn_index),
         interrupted=bool(turn.interrupted),
@@ -500,7 +502,8 @@ def _persist_usage(
     if existing is not None:
         return usage_bid
 
-    usage = _safe_usage_metadata(turn.usage_metadata)
+    provider = "openai" if live_provider(context.model) == "openai" else "gemini"
+    usage = _safe_usage_metadata(turn.usage_metadata) if provider == "gemini" else {}
     prompt_tokens = _usage_int(usage, "promptTokenCount", "prompt_token_count")
     output_tokens = _usage_int(
         usage, "responseTokenCount", "response_token_count", "candidatesTokenCount"
@@ -533,8 +536,8 @@ def _persist_usage(
             learning_mode=context.learning_mode,
         ),
         usage_bid=usage_bid,
-        provider="gemini",
-        model=GEMINI_LIVE_MODEL_ID,
+        provider=provider,
+        model=context.model,
         is_stream=True,
         input=prompt_tokens,
         input_cache=cached_tokens,
@@ -542,17 +545,21 @@ def _persist_usage(
         total=total_tokens,
         latency_ms=max(0, int(turn.latency_ms or 0)),
         extra={
-            "usage_source": "gemini_live_follow_up_client_report",
+            "usage_source": f"{provider}_live_follow_up_client_report",
             "usage_attestation": "client_reported_untrusted",
             "interaction_mode": "live_voice",
             "live_session_bid": context.session_bid,
             "live_turn_index": int(turn.turn_index),
-            "gemini_usage": _safe_usage_metadata(usage),
+            **(
+                {"gemini_usage": _safe_usage_metadata(usage)}
+                if provider == "gemini"
+                else {}
+            ),
         },
     )
     if recorded_usage_bid:
         return recorded_usage_bid
-    message = "Gemini Live usage persistence failed"
+    message = "Live usage persistence failed"
     raise LiveFollowUpPersistenceError(message)
 
 

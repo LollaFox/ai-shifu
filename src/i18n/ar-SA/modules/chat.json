@@ -48,6 +48,7 @@
   "listenPlaybackSpeedLabel": "سرعة التشغيل",
   "listenPlaybackSpeedValue": "{speed}x",
   "liveVoiceActive": "المحادثة الصوتية نشطة.",
+  "liveVoiceBusy": "هناك محادثة صوتية نشطة في مكان آخر.",
   "liveVoiceCapacityScopes": {
     "active_sessions": "تم بلوغ الحد العام للجلسات الصوتية النشطة.",
     "global_credentials": "تم بلوغ الحد العام لبيانات اعتماد الصوت غير المنتهية.",

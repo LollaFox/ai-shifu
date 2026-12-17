@@ -109,6 +109,7 @@ if args.action == 'owner' then
     if head and head.identity ~= args.identity then return rejected('ownership_conflict') end
     local state = head and head.state or 'missing'
     if state == 'pending' and head.deadline_ms <= now then state = 'retired' end
+    if state == 'issued' and head.expires_at_ms <= now then state = 'retired' end
     local result = {operation_status=state, rotation_enabled=args.rotation_enabled,
         admission_revision=head and head.admission_revision or cjson.null}
     if state == 'pending' then result.retry_after_ms = math.min(500, head.deadline_ms-now) end

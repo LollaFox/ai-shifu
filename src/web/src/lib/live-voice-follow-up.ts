@@ -17,12 +17,19 @@ export type LiveFollowUpReadiness = {
   retry_after_ms?: number;
 };
 
-export const getLiveFollowUpReadiness = (signal: AbortSignal) =>
-  request.get('/api/learn/live-follow-up/readiness', {
-    signal,
-    skipErrorToast: true,
-    credentials: 'include',
-  }) as Promise<LiveFollowUpReadiness>;
+export const getLiveFollowUpReadiness = (
+  signal: AbortSignal,
+  provider?: LiveProvider,
+) =>
+  request.get(
+    '/api/learn/live-follow-up/readiness' +
+      (provider === 'openai' ? '?provider=openai' : ''),
+    {
+      signal,
+      skipErrorToast: true,
+      credentials: 'include',
+    },
+  ) as Promise<LiveFollowUpReadiness>;
 
 const GEMINI_LIVE_WEBSOCKET_ORIGIN =
   'wss://generativelanguage.googleapis.com' as const;
@@ -32,6 +39,8 @@ const GEMINI_LIVE_CONSTRAINED_PATH =
 export type FollowUpInteractionMode = 'text' | 'live_voice';
 export type FollowUpBillingMode = 'billable' | 'free_preview';
 export type FollowUpAllowedRole = 'main' | 'follow_up';
+
+export type LiveProvider = 'google' | 'openai';
 
 export type FollowUpVoice = {
   voice_id: string;
@@ -47,6 +56,7 @@ export type FollowUpModelCatalogItem = {
   interaction_mode: FollowUpInteractionMode;
   allowed_roles: FollowUpAllowedRole[];
   billing_mode: FollowUpBillingMode;
+  live_provider?: LiveProvider;
   voices: FollowUpVoice[];
 };
 
@@ -61,6 +71,7 @@ export type LiveFollowUpSessionRequest = {
   preview_mode: boolean;
   learning_mode: LiveFollowUpLearningMode;
   surface: LiveFollowUpSurface;
+  webrtc_offer?: string;
   operation?: 'create' | 'takeover';
   request_bid?: string;
   replace_session_bid?: string;
@@ -128,13 +139,31 @@ export type LiveFollowUpOwner = {
   capacity_scopes?: LiveFollowUpCapacityScope[];
 };
 
-export const getLiveFollowUpOwner = (): Promise<LiveFollowUpOwner> =>
+export const LIVE_OWNER_CHANNEL = 'live-follow-up-availability';
+
+// Broadcast a cache invalidation only. Every screen must query its own
+// authenticated owner record, including after switching accounts.
+function ownerChanged<T>(response: T): T {
+  try {
+    const channel = new BroadcastChannel(LIVE_OWNER_CHANNEL);
+    channel.postMessage(null);
+    channel.close();
+  } catch {
+    // The next readiness or admission check still consults the server.
+  }
+  return response;
+}
+
+export const getLiveFollowUpOwner = (
+  signal?: AbortSignal,
+): Promise<LiveFollowUpOwner> =>
   request.post(
     '/api/learn/live-follow-up/owner',
     {},
     {
       skipErrorToast: true,
       credentials: 'include',
+      ...(signal && { signal }),
     },
   ) as Promise<LiveFollowUpOwner>;
 
@@ -152,16 +181,21 @@ export type GeminiLiveHistoryMessage = {
   };
 };
 
-export type LiveFollowUpSession = {
-  session_bid: string;
+export type LiveFollowUpSession = LiveSessionMetadata & {
   ephemeral_token: string;
   websocket_url: string;
   setup: GeminiLiveSetupMessage;
   history: GeminiLiveHistoryMessage | null;
+  new_session_expires_at: string;
+};
+
+export type GptLiveSession = LiveSessionMetadata & { webrtc_answer: string };
+
+type LiveSessionMetadata = {
+  session_bid: string;
   expires_at: string;
   // Relative to the server response; new servers always provide this field.
   expires_in_ms?: number;
-  new_session_expires_at: string;
   heartbeat_interval_ms: number;
   request_bid?: string;
   admission_revision?: string;
@@ -212,12 +246,18 @@ export const createLiveFollowUpSession = (
   shifuBid: string,
   outlineBid: string,
   payload: LiveFollowUpSessionRequest,
-): Promise<LiveFollowUpSession | LiveFollowUpOperationResult> => {
+): Promise<
+  LiveFollowUpSession | GptLiveSession | LiveFollowUpOperationResult
+> => {
   const sessionPath = `/api/learn/shifu/${encodeURIComponent(shifuBid)}/live-follow-up/${encodeURIComponent(outlineBid)}/session`;
-  return request.post(sessionPath, payload, {
-    skipErrorToast: true,
-    credentials: 'include',
-  }) as Promise<LiveFollowUpSession | LiveFollowUpOperationResult>;
+  return request
+    .post(sessionPath, payload, {
+      skipErrorToast: true,
+      credentials: 'include',
+    })
+    .then(ownerChanged) as Promise<
+    LiveFollowUpSession | GptLiveSession | LiveFollowUpOperationResult
+  >;
 };
 
 export const getLiveFollowUpOperationStatus = (
@@ -295,21 +335,25 @@ export const finalizeLiveFollowUpSession = (
   turns: LiveFollowUpTurnReport[],
   reason: string,
 ): Promise<unknown> =>
-  request.post(
-    liveFollowUpSessionPath(sessionBid, 'finalize'),
-    { turns, reason },
-    { skipErrorToast: true, credentials: 'include', keepalive: true },
-  );
+  request
+    .post(
+      liveFollowUpSessionPath(sessionBid, 'finalize'),
+      { turns, reason },
+      { skipErrorToast: true, credentials: 'include', keepalive: true },
+    )
+    .then(ownerChanged);
 
 export const endLiveFollowUpSession = (
   sessionBid: string,
   reason: string,
 ): Promise<unknown> =>
-  request.post(
-    liveFollowUpSessionPath(sessionBid, 'end'),
-    { reason },
-    { skipErrorToast: true, credentials: 'include', keepalive: true },
-  );
+  request
+    .post(
+      liveFollowUpSessionPath(sessionBid, 'end'),
+      { reason },
+      { skipErrorToast: true, credentials: 'include', keepalive: true },
+    )
+    .then(ownerChanged);
 
 export const getFollowUpModelCatalog = (): Promise<
   FollowUpModelCatalogItem[]

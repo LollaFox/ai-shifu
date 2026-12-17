@@ -140,3 +140,27 @@ it.each(['throw', 'reject'])(
     ]);
   },
 );
+
+it.each(['openai', 'google'] as const)(
+  'counts a busy %s input once without creating an attempt',
+  liveProvider => {
+    const { rerender } = renderHook(useLiveReadinessAnalytics, {
+      initialProps: { ...input, liveProvider, state: 'busy' as const },
+    });
+    rerender({ ...input, liveProvider, state: 'busy' });
+    expect(trackEvent.mock.calls).toEqual([
+      [
+        'learner_voice_follow_up_readiness',
+        {
+          shifu_bid: 'course',
+          outline_bid: 'lesson',
+          learning_mode: 'read',
+          surface: 'read_content',
+          live_provider: liveProvider,
+          state: 'busy',
+          initial: true,
+        },
+      ],
+    ]);
+  },
+);

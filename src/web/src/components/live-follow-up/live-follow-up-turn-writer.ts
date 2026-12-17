@@ -6,7 +6,15 @@ import {
   type LiveFollowUpTurnAcknowledgement,
 } from '@/lib/live-voice-follow-up';
 
-import type { GeminiLiveTurnCommit } from './gemini-live-turn-accumulator';
+export type LiveTurnCommit = {
+  turnIndex: number;
+  userTranscript: string;
+  playedAnswerTranscript: string;
+  fullAnswerTranscript: string;
+  interrupted: boolean;
+  usageMetadata: Record<string, unknown> | null;
+  latencyMs: number;
+};
 
 const MAX_UNLOAD_REPORT_BYTES = 60 * 1024 - 256;
 const NORMAL_DRAIN_TIMEOUT_MS = 5_000;
@@ -34,7 +42,7 @@ const waitForReport = async <T>(
   }
 };
 
-const toReport = (commit: GeminiLiveTurnCommit): LiveFollowUpTurnReport => ({
+const toReport = (commit: LiveTurnCommit): LiveFollowUpTurnReport => ({
   turn_index: commit.turnIndex,
   user_transcript: commit.userTranscript,
   played_answer_transcript: commit.playedAnswerTranscript,
@@ -43,13 +51,13 @@ const toReport = (commit: GeminiLiveTurnCommit): LiveFollowUpTurnReport => ({
   latency_ms: commit.latencyMs,
 });
 
-const fitsUnloadRequest = (commits: GeminiLiveTurnCommit[]) =>
+const fitsUnloadRequest = (commits: LiveTurnCommit[]) =>
   new Blob([JSON.stringify(commits.map(toReport))]).size <=
   MAX_UNLOAD_REPORT_BYTES;
 
 /** Retains normal reports independently of the single unload request budget. */
 export class LiveFollowUpTurnWriter {
-  private readonly pending = new Map<number, GeminiLiveTurnCommit>();
+  private readonly pending = new Map<number, LiveTurnCommit>();
   private readonly notified = new Set<number>();
   private chain: Promise<void> | null = null;
   private handoff: Promise<void> | null = null;
@@ -65,7 +73,7 @@ export class LiveFollowUpTurnWriter {
   constructor(
     readonly sessionBid: string,
     private readonly onCommitted: (
-      commit: GeminiLiveTurnCommit,
+      commit: LiveTurnCommit,
       acknowledgement?: LiveFollowUpTurnAcknowledgement,
     ) => void,
     private readonly onError: () => void,
@@ -75,7 +83,7 @@ export class LiveFollowUpTurnWriter {
     return this.pending.size > 0;
   }
 
-  private remember(commits: GeminiLiveTurnCommit[]) {
+  private remember(commits: LiveTurnCommit[]) {
     for (const commit of commits) {
       if (!fitsUnloadRequest([commit])) {
         throw new Error('Live transcript report exceeded its bound');
@@ -91,7 +99,7 @@ export class LiveFollowUpTurnWriter {
   }
 
   private publish(
-    commit: GeminiLiveTurnCommit,
+    commit: LiveTurnCommit,
     acknowledgement?: LiveFollowUpTurnAcknowledgement,
   ) {
     this.pending.delete(commit.turnIndex);
@@ -100,7 +108,7 @@ export class LiveFollowUpTurnWriter {
     }
     this.notified.add(commit.turnIndex);
     // The backend records usage, but deliberately creates no ASK/ANSWER pair,
-    // when Gemini never supplies a final user transcription.
+    // when the provider never supplies a final user transcription.
     if (!commit.userTranscript.trim()) {
       return;
     }
@@ -109,7 +117,7 @@ export class LiveFollowUpTurnWriter {
     } catch {}
   }
 
-  enqueue(commits: GeminiLiveTurnCommit[]) {
+  enqueue(commits: LiveTurnCommit[]) {
     this.remember(commits);
     const generation = this.queueGeneration;
     for (const commit of commits) {
@@ -146,7 +154,7 @@ export class LiveFollowUpTurnWriter {
     }
   }
 
-  handOffForUnload(commits: GeminiLiveTurnCommit[], reason: string) {
+  handOffForUnload(commits: LiveTurnCommit[], reason: string) {
     if (this.finalized)
       return this.handoff ?? this.finishing ?? Promise.resolve();
     if (this.handoff) {
@@ -168,7 +176,7 @@ export class LiveFollowUpTurnWriter {
   }
 
   private async finalizeWithRecovery(
-    outstanding: GeminiLiveTurnCommit[],
+    outstanding: LiveTurnCommit[],
     reason: string,
   ) {
     const reports = outstanding.map(toReport);

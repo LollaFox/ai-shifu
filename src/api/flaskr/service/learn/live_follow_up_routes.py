@@ -1,4 +1,4 @@
-"""Authenticated browser-direct Gemini Live follow-up routes."""
+"""Authenticated browser-direct Live follow-up routes."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import math
 import os
 import time
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from itertools import pairwise
 from threading import Lock, Thread
 from typing import TYPE_CHECKING
@@ -18,7 +18,6 @@ from urllib.parse import urlsplit, urlunsplit
 from flask import Flask, Response, request
 from flaskr.api.langfuse import get_request_id
 from flaskr.api.llm import is_live_follow_up_model_available
-from flaskr.common import llm_routing
 from flaskr.common.config import has_explicit_env_override
 from flaskr.common.http import make_common_response, sensitive_body
 from flaskr.common.shifu_context import with_shifu_context
@@ -36,18 +35,7 @@ from flaskr.service.learn.agent.lesson_source import resolve_lesson_source
 from flaskr.service.learn.ask.context import (
     build_follow_up_conversation_context,
 )
-from flaskr.service.learn.gemini_live_token import (
-    GEMINI_LIVE_CONSTRAINED_ENDPOINT,
-    GEMINI_LIVE_TOKEN_CONNECT_SECONDS,
-    GEMINI_LIVE_TOKEN_LIFETIME_SECONDS,
-    GeminiLiveEphemeralToken,
-    GeminiLiveHistoryTurn,
-    GeminiLiveTokenError,
-    GeminiLiveTokenTimeoutError,
-    build_gemini_live_client_setup,
-    build_gemini_live_history_message,
-    mint_gemini_live_ephemeral_token,
-)
+from flaskr.service.learn.gemini_live_token import mint_gemini_live_ephemeral_token
 from flaskr.service.learn.learn_dtos import LearnOutlineItemInfoDTO, OutlineType
 from flaskr.service.learn.learn_funcs import get_outline_item_tree
 from flaskr.service.learn.live_follow_up_admission import (
@@ -71,11 +59,12 @@ from flaskr.service.learn.live_follow_up_capacity import (
     LiveFollowUpCapacityError,
 )
 from flaskr.service.learn.live_follow_up_config import (
-    DEFAULT_GEMINI_LIVE_VOICE,
     GEMINI_LIVE_MODEL_ID,
     is_gemini_live_enabled,
     is_gemini_live_rotation_enabled,
+    is_gpt_live_enabled,
     is_live_follow_up_model,
+    live_provider,
     normalize_live_follow_up_provider_config,
 )
 from flaskr.service.learn.live_follow_up_persistence import (
@@ -104,6 +93,12 @@ from flaskr.service.learn.live_follow_up_session_store import (
     touch_live_follow_up_session,
 )
 from flaskr.service.learn.live_follow_up_trace import LiveFollowUpTrace
+from flaskr.service.learn.live_providers import resolve_live_transport
+from flaskr.service.learn.live_transport import (
+    LiveConnection,
+    LiveHistoryTurn,
+    LiveSetupError,
+)
 from flaskr.service.learn.models import LearnGeneratedElement, LearnProgressRecord
 from flaskr.service.learn.preview_permissions import require_shifu_preview_permission
 from flaskr.service.learn.utils_v2 import get_follow_up_info_v2
@@ -127,7 +122,6 @@ _ALLOWED_SURFACES = frozenset({"read_content", "listen_player", "teacher_preview
 _MAX_DIRECT_TRANSCRIPT_CHARS = 32_000
 _MAX_DIRECT_USAGE_BYTES = 64 * 1024
 _MAX_DIRECT_TURN_REPORT_BYTES = 60 * 1024
-_ERROR_DEADLINE_MISMATCH = "token_deadline_mismatch"
 
 
 class LiveFollowUpModelUnavailableError(RuntimeError):
@@ -136,17 +130,6 @@ class LiveFollowUpModelUnavailableError(RuntimeError):
 
 def _make_live_response(data: dict[str, object]) -> Response:
     return make_common_response(data)
-
-
-def _validate_token_deadlines(
-    token: GeminiLiveEphemeralToken, issued_at: datetime
-) -> None:
-    if token.expires_at != issued_at + timedelta(
-        seconds=GEMINI_LIVE_TOKEN_LIFETIME_SECONDS
-    ) or token.new_session_expires_at != issued_at + timedelta(
-        seconds=GEMINI_LIVE_TOKEN_CONNECT_SECONDS
-    ):
-        raise GeminiLiveTokenError(_ERROR_DEADLINE_MISMATCH)
 
 
 def _request_user_bid() -> str:
@@ -309,12 +292,7 @@ def _resolve_live_config(
     )
     if invalid_field is not None:
         raise_param_error(invalid_field)
-    config = normalized.get("config")
-    voice = (
-        str(config.get("live_voice") or DEFAULT_GEMINI_LIVE_VOICE)
-        if isinstance(config, dict)
-        else DEFAULT_GEMINI_LIVE_VOICE
-    )
+    voice = normalized["config"]["live_voice"]
     return follow_up_info, voice
 
 
@@ -323,7 +301,7 @@ def _build_conversation(
     *,
     binding: LiveFollowUpSessionBinding,
     follow_up_info: object,
-) -> tuple[str, tuple[GeminiLiveHistoryTurn, ...]]:
+) -> tuple[str, tuple[LiveHistoryTurn, ...]]:
     user = load_user_aggregate(binding.user_bid)
     if user is None:
         message = "Live user is unavailable"
@@ -343,9 +321,10 @@ def _build_conversation(
         runtime_language=binding.language,
         anchor_element_bid=binding.anchor_element_bid,
         max_history_messages=20,
+        live_provider=live_provider(binding.model),
     )
     history = tuple(
-        GeminiLiveHistoryTurn(role=item["role"], text=item["content"])
+        LiveHistoryTurn(role=item["role"], text=item["content"])
         for item in conversation.llm_messages
         if item.get("role") in {"user", "assistant"}
         and str(item.get("content") or "").strip()
@@ -456,8 +435,7 @@ def _validate_turn_payload(payload: object) -> LiveTurnPersistenceInput:
 def _session_response(
     *,
     binding: LiveFollowUpSessionBinding,
-    token: GeminiLiveEphemeralToken,
-    history: tuple[GeminiLiveHistoryTurn, ...],
+    connection: LiveConnection,
     admission: AdmissionResult,
     rotation_enabled: bool,
     expires_in_ms: int,
@@ -469,18 +447,11 @@ def _session_response(
             "admission_revision": admission.data["admission_revision"],
             "operation_status": "issued",
             "rotation_enabled": rotation_enabled,
-            "ephemeral_token": token.token,
-            "websocket_url": GEMINI_LIVE_CONSTRAINED_ENDPOINT,
-            "setup": build_gemini_live_client_setup(
-                model=binding.model,
-                voice_name=binding.voice_name,
-                include_initial_history=bool(history),
-            ),
-            "history": build_gemini_live_history_message(history),
-            "expires_at": to_utc_iso(token.expires_at),
+            "live_provider": live_provider(binding.model),
+            **connection.details,
+            "expires_at": to_utc_iso(connection.expires_at),
             "expires_in_ms": expires_in_ms,
             "ownership_timeout_ms": 10_000,
-            "new_session_expires_at": to_utc_iso(token.new_session_expires_at),
             "heartbeat_interval_ms": (
                 LIVE_FOLLOW_UP_SESSION_HEARTBEAT_INTERVAL_SECONDS * 1000
             ),
@@ -602,7 +573,7 @@ def _complete_session_admission(
         result,
         session_payload=serialize_live_follow_up_session(session),
     ):
-        raise GeminiLiveTokenError(_ERROR_DEADLINE_MISMATCH)
+        raise LiveSetupError
 
 
 def _failed_operation_response(
@@ -629,9 +600,11 @@ def _failed_operation_response(
 
 
 @contextlib.contextmanager
-def _bounded_live_config() -> Iterator[None]:
-    key = "GEMINI_LIVE_ENABLED"
-    if has_explicit_env_override(key) or has_config_override(key):
+def _bounded_live_config(*keys: str) -> Iterator[None]:
+    if all(
+        has_explicit_env_override(key) or has_config_override(key)
+        for key in keys or ("GEMINI_LIVE_ENABLED",)
+    ):
         yield
     else:
         with (
@@ -653,6 +626,9 @@ def _prepare_live_follow_up(app: Flask) -> bool:
     try:
         with app.app_context(), _bounded_live_config():
             enabled = is_gemini_live_enabled()
+            with _bounded_live_config("GPT_LIVE_ENABLED", "OPENAI_API_KEY"):
+                gpt_enabled = is_gpt_live_enabled()
+            enabled = enabled or gpt_enabled
             if not enabled and has_explicit_env_override("GEMINI_LIVE_ENABLED"):
                 return True
             if not enabled:
@@ -737,6 +713,12 @@ def register_live_follow_up_routes(
     @app.route(path_prefix + "/live-follow-up/readiness", methods=["GET"])
     def live_follow_up_readiness_api() -> Response:
         try:
+            if request.args.get("provider") == "openai":
+                with _bounded_live_config("GPT_LIVE_ENABLED", "OPENAI_API_KEY"):
+                    enabled = is_gpt_live_enabled(cached=True)
+                return _make_live_response(
+                    live_follow_up_readiness(app, enabled=enabled)
+                )
             enabled = _cached_live_enabled()
             # Reuse the resolved flag so the capability check cannot re-enter
             # the shared unbounded config cache or its DB fallback.
@@ -806,10 +788,13 @@ def register_live_follow_up_routes(
     ) -> Response:
         # Non-minting status recovery deliberately bypasses this course-context
         # resolver: an old course's later removal cannot strand owned metadata.
-        if not is_gemini_live_enabled():
-            raise_param_error("live_follow_up")
-        if not is_live_follow_up_model_available(GEMINI_LIVE_MODEL_ID):
-            raise_param_error("follow_up_model")
+        # The offer determines which preflight can run without accessing a
+        # course. The authorized course version must independently match it.
+        if "webrtc_offer" not in payload:
+            if not is_gemini_live_enabled():
+                raise_param_error("live_follow_up")
+            if not is_live_follow_up_model_available(GEMINI_LIVE_MODEL_ID):
+                raise_param_error("follow_up_model")
         user_bid = _request_user_bid()
         if not user_bid:
             raise_error("server.user.userNotLogin")
@@ -851,25 +836,23 @@ def register_live_follow_up_routes(
         )
         if anchor.progress_record_bid != source.progress_record_bid:
             raise_param_error("anchor_element_bid")
-        follow_up_info, voice = _resolve_live_config(
-            app,
-            shifu_bid=shifu_bid,
-            outline_bid=outline_bid,
-            progress_record_bid=anchor.progress_record_bid,
-            preview_mode=preview_mode,
-            source=source,
+        try:
+            follow_up_info, voice = _resolve_live_config(
+                app,
+                shifu_bid=shifu_bid,
+                outline_bid=outline_bid,
+                progress_record_bid=anchor.progress_record_bid,
+                preview_mode=preview_mode,
+                source=source,
+            )
+        except LiveFollowUpModelUnavailableError:
+            raise_param_error("follow_up_model")
+        transport = resolve_live_transport(
+            follow_up_info.ask_model,
+            payload,
+            get_config,
+            mint_gemini_live_ephemeral_token,
         )
-        # Same key names as Live availability in flaskr.api.llm.
-        api_key = next(
-            (
-                value
-                for name in llm_routing.GEMINI_API_KEY_ENVS
-                if (value := str(get_config(name, "") or "").strip())
-            ),
-            "",
-        )
-        if not api_key:
-            raise_param_error("live_follow_up")
 
         session_bid = generate_id(app)
         language = str(get_current_language() or "en-US").strip() or "en-US"
@@ -931,33 +914,14 @@ def register_live_follow_up_routes(
                 return _make_live_response(admission.data)
             # The atomic Redis TIME epoch bounds token and every capacity scope.
             issued_at = datetime.fromtimestamp(admission.issued_at_ms / 1000, tz=UTC)
-            token = mint_gemini_live_ephemeral_token(
-                api_key=api_key,
-                api_base_url=llm_routing.config_value(
-                    "GEMINI_API_BASE", lambda name: get_config(name, "")
-                ),
-                model=provisional_binding.model,
-                voice_name=voice,
-                system_instruction=system_instruction,
-                include_initial_history=bool(history),
-                current_time=issued_at,
+            connection = transport.connect(
+                voice=voice,
+                instruction=system_instruction,
+                history=history,
+                issued_at=issued_at,
             )
-            _validate_token_deadlines(token, issued_at)
-            binding = _new_session_binding(
-                session_bid=session_bid,
-                user_bid=user_bid,
-                shifu_bid=shifu_bid,
-                outline_bid=outline_bid,
-                anchor_element_bid=anchor_element_bid,
-                progress_record_bid=anchor.progress_record_bid,
-                preview_mode=preview_mode,
-                origin=origin,
-                model=provisional_binding.model,
-                voice_name=voice,
-                language=language,
-                learning_mode=learning_mode,
-                expires_at_epoch=token.expires_at.timestamp(),
-                source_is_draft=source.source.preview_mode and not preview_mode,
+            binding = replace(
+                provisional_binding, expires_at_epoch=connection.expires_at.timestamp()
             )
             session = StoredLiveFollowUpSession(
                 binding=binding,
@@ -969,7 +933,10 @@ def register_live_follow_up_routes(
             # Use the same Redis clock as credential issuance and risk leases,
             # not the HTTP worker's or learner device's wall clock.
             expires_in_ms = max(
-                0, math.ceil((token.expires_at.timestamp() - admission_time()) * 1000)
+                0,
+                math.ceil(
+                    (connection.expires_at.timestamp() - admission_time()) * 1000
+                ),
             )
         except (LiveFollowUpCapacityError, LiveFollowUpSessionStoreError):
             if admission is not None and admission_request is not None:
@@ -980,17 +947,17 @@ def register_live_follow_up_routes(
                     app, admission_request, rotation_enabled=rotation
                 )
             raise_param_error("live_follow_up")
-        except GeminiLiveTokenError as exc:
+        except LiveSetupError as exc:
             if admission is not None and admission_request is not None:
                 with contextlib.suppress(Exception):
                     fail_admission(
                         app,
                         admission_request,
                         admission,
-                        undisclosed=not isinstance(exc, GeminiLiveTokenTimeoutError),
+                        undisclosed=exc.undisclosed,
                     )
             app.logger.error(  # noqa: TRY400 - never log provider response details
-                "Gemini Live token provisioning failed session=%s",
+                "Live session provisioning failed session=%s",
                 session_bid,
             )
             if not legacy:
@@ -1000,8 +967,7 @@ def register_live_follow_up_routes(
             raise_param_error("live_follow_up")
         return _session_response(
             binding=binding,
-            token=token,
-            history=history,
+            connection=connection,
             admission=admission,
             rotation_enabled=rotation,
             expires_in_ms=expires_in_ms,
@@ -1111,6 +1077,7 @@ def register_live_follow_up_routes(
             trace = LiveFollowUpTrace(
                 app,
                 session_bid=binding.session_bid,
+                model=binding.model,
                 user_bid=binding.user_bid,
                 shifu_bid=binding.shifu_bid,
                 outline_item_bid=binding.outline_bid,
@@ -1129,6 +1096,7 @@ def register_live_follow_up_routes(
                     learning_mode=binding.learning_mode,
                     request_id=get_request_id(),
                     trace_id=trace.trace_id,
+                    model=binding.model,
                 ),
                 turn,
             )
@@ -1145,7 +1113,7 @@ def register_live_follow_up_routes(
                     reservation=reservation,
                 )
             app.logger.error(  # noqa: TRY400 - never log transcript values
-                "Gemini Live direct turn persistence failed session=%s turn=%s",
+                "Live direct turn persistence failed session=%s turn=%s",
                 session_bid,
                 turn.turn_index,
             )

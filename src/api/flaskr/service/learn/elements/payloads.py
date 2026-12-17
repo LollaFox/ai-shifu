@@ -93,6 +93,14 @@ def _deserialize_payload(raw_payload: str) -> ElementPayloadDTO:
     interaction_mode = payload_dict.get("interaction_mode")
     if interaction_mode not in {"text", "live_voice"}:
         interaction_mode = None
+    # Pre-attribution Live exchanges were exclusively Gemini. Unrecognized
+    # explicit values stay unassigned so they cannot enter either context.
+    provider = payload_dict.get("live_provider") or "google"
+    live_provider = (
+        provider
+        if interaction_mode == "live_voice" and provider in ("openai", "google")
+        else None
+    )
     live_session_bid = payload_dict.get("live_session_bid")
     if live_session_bid is not None:
         live_session_bid = str(live_session_bid or "")
@@ -112,6 +120,7 @@ def _deserialize_payload(raw_payload: str) -> ElementPayloadDTO:
         diff_payload=diff_payload,
         asks=asks,
         interaction_mode=interaction_mode,
+        live_provider=live_provider,
         live_session_bid=live_session_bid,
         live_turn_index=live_turn_index,
         interrupted=interrupted,

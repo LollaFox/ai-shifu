@@ -12,6 +12,9 @@ import requests
 from flaskr.util.datetime import now_utc, to_utc_iso
 
 from .live_follow_up_config import GEMINI_LIVE_MODEL_ID
+from .live_transport import LiveHistoryTurn
+
+GeminiLiveHistoryTurn = LiveHistoryTurn
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -108,14 +111,6 @@ def _bounded_token_request(
     if failed.is_set() or not body:
         raise GeminiLiveTokenError(_ERROR_PROVISION_FAILED)
     return body[0]
-
-
-@dataclass(frozen=True)
-class GeminiLiveHistoryTurn:
-    """One user or model turn used to seed a new Live session."""
-
-    role: str
-    text: str
 
 
 @dataclass(frozen=True)

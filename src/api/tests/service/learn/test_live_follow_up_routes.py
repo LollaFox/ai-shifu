@@ -1,4 +1,4 @@
-"""Security, token, and persistence contracts for direct Gemini Live routes."""
+"""Security, token, and persistence contracts for direct Live routes."""
 
 from __future__ import annotations
 
@@ -8,13 +8,15 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
 from types import SimpleNamespace
-from typing import ClassVar
+from typing import TYPE_CHECKING, ClassVar
 from unittest.mock import Mock
 
 import pytest
+import requests
 from flask import Flask, request
 from flaskr.common.http import get_sensitive_body_limit, init_sensitive_body_policy
 from flaskr.service.common.models import AppError
+from flaskr.service.config import config_overrides
 from flaskr.service.learn import live_follow_up_routes as routes
 from flaskr.service.learn import live_follow_up_session_store as session_store
 from flaskr.service.learn.gemini_live_token import (
@@ -45,16 +47,22 @@ from flaskr.service.learn.live_follow_up_session_store import (
     StoredLiveFollowUpSession,
 )
 
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
 
 @pytest.fixture(autouse=True)
-def prevent_background_startup_threads(monkeypatch: pytest.MonkeyPatch) -> Mock:
+def prevent_background_startup_threads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> Iterator[Mock]:
     worker = Mock()
     monkeypatch.delenv("AI_SHIFU_PRELOAD_MASTER", raising=False)
     monkeypatch.setattr(routes, "Thread", worker)
-    monkeypatch.setattr(routes, "_bounded_live_config", nullcontext)
+    monkeypatch.setattr(routes, "_bounded_live_config", lambda *_keys: nullcontext())
     monkeypatch.setattr(routes, "get_cached_config", Mock(side_effect=LookupError))
     monkeypatch.setattr(routes, "has_explicit_env_override", lambda _key: False)
-    return worker
+    with config_overrides({"GPT_LIVE_ENABLED": False}):
+        yield worker
 
 
 class _FakeTrace:
@@ -265,28 +273,32 @@ def test_readiness_preserves_closed_gate_without_model_lookup(
     lookup.assert_not_called()
 
 
-@pytest.mark.parametrize("effective_enabled", [True, False])
+@pytest.mark.parametrize(
+    ("gemini", "gpt"), [(True, False), (False, False), (False, True), (True, True)]
+)
 def test_startup_uses_effective_config_in_app_context(
     monkeypatch: pytest.MonkeyPatch,
-    effective_enabled: bool,
+    gemini: bool,
+    gpt: bool,
 ) -> None:
     from flask import has_app_context
     from flaskr.service.learn import live_follow_up_config
 
     app = Flask("effective-live-readiness")
-    app.config["GEMINI_LIVE_ENABLED"] = not effective_enabled
+    app.config["GEMINI_LIVE_ENABLED"] = not gemini
+    app.config["GPT_LIVE_ENABLED"] = not gpt
     calls = []
 
     def effective_config(key: str, default: object = None) -> str:
         assert has_app_context()
-        assert key == "GEMINI_LIVE_ENABLED"
+        if key == "OPENAI_API_KEY":
+            return "synthetic" if gpt else ""
         assert default is False
-        return str(effective_enabled).lower()
+        flags = {"GEMINI_LIVE_ENABLED": gemini, "GPT_LIVE_ENABLED": gpt}
+        return str(flags[key]).lower()
 
     monkeypatch.setattr(live_follow_up_config, "get_config", effective_config)
-    monkeypatch.setattr(
-        routes, "get_cached_config", lambda *_args, **_kwargs: str(effective_enabled)
-    )
+    monkeypatch.setattr(routes, "get_cached_config", effective_config)
     monkeypatch.setattr(
         routes, "is_gemini_live_enabled", live_follow_up_config.is_gemini_live_enabled
     )
@@ -298,7 +310,7 @@ def test_startup_uses_effective_config_in_app_context(
     routes.register_live_follow_up_routes(app)
     assert calls == []
     routes._prepare_live_follow_up(app)
-    assert calls == ([(app, True)] if effective_enabled else [])
+    assert calls == ([(app, True)] if gemini or gpt else [])
 
 
 def test_startup_config_failure_does_not_block_http_routes(
@@ -394,7 +406,7 @@ def test_explicitly_disabled_or_initialized_service_does_not_retry(
     sleep.assert_not_called()
 
 
-def _stub_session_validation(monkeypatch: pytest.MonkeyPatch) -> None:
+def _stub_session_access(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         routes, "admission_time", lambda: _admission().issued_at_ms / 1000 + 5
     )
@@ -414,7 +426,6 @@ def _stub_session_validation(monkeypatch: pytest.MonkeyPatch) -> None:
             "ownership_current": True,
         },
     )
-    monkeypatch.setattr(routes, "is_live_follow_up_model_available", lambda _: True)
     monkeypatch.setattr(routes, "_require_course_access", lambda *_a, **_k: None)
     monkeypatch.setattr(
         routes,
@@ -424,10 +435,19 @@ def _stub_session_validation(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         routes,
         "resolve_lesson_source",
-        lambda *_args, **_kwargs: SimpleNamespace(
-            source=SimpleNamespace(preview_mode=False), progress_record_bid="progress-1"
+        lambda *_args, **kwargs: SimpleNamespace(
+            source=SimpleNamespace(preview_mode=kwargs["preview_mode"]),
+            structure=None,
+            progress_record_bid="progress-1",
         ),
     )
+    monkeypatch.setattr(routes, "generate_id", lambda _app: "session-1")
+    monkeypatch.setattr(routes, "get_current_language", lambda: "zh-CN")
+
+
+def _stub_session_validation(monkeypatch: pytest.MonkeyPatch) -> None:
+    _stub_session_access(monkeypatch)
+    monkeypatch.setattr(routes, "is_live_follow_up_model_available", lambda _: True)
     monkeypatch.setattr(
         routes,
         "_resolve_live_config",
@@ -443,8 +463,6 @@ def _stub_session_validation(monkeypatch: pytest.MonkeyPatch) -> None:
             "test-gemini-key" if name == "GEMINI_API_KEY" else default
         ),
     )
-    monkeypatch.setattr(routes, "generate_id", lambda _app: "session-1")
-    monkeypatch.setattr(routes, "get_current_language", lambda: "zh-CN")
     monkeypatch.setattr(
         routes,
         "_build_conversation",
@@ -950,11 +968,22 @@ def test_disabled_flag_allows_an_issued_session_to_finish(
     assert end.status_code == 200
 
 
+@pytest.mark.parametrize(
+    ("model", "voice"),
+    [(routes.GEMINI_LIVE_MODEL_ID, "Kore"), ("gpt-live-1.1", "stone")],
+)
 def test_turn_report_is_bounded_persisted_and_marked_non_billable_downstream(
     monkeypatch: pytest.MonkeyPatch,
+    model: str,
+    voice: str,
 ) -> None:
     app = _route_app(monkeypatch)
     _stub_active_direct_session(monkeypatch)
+    monkeypatch.setattr(
+        routes,
+        "load_live_follow_up_session",
+        Mock(return_value=_stored_session(model=model, voice_name=voice)),
+    )
     _FakeTrace.instances.clear()
     monkeypatch.setattr(routes, "LiveFollowUpTrace", _FakeTrace)
     persisted: list[tuple[object, object]] = []
@@ -985,11 +1014,14 @@ def test_turn_report_is_bounded_persisted_and_marked_non_billable_downstream(
             "interrupted": True,
             "usage_metadata": {"totalTokenCount": 5},
             "latency_ms": 321,
+            "model": "client-override",
+            "live_provider": "google",
         },
     )
     body = json.loads(response.get_data(as_text=True))["data"]
     context, turn = persisted[0]
     assert context.user_bid == "user-1"
+    assert context.model == model
     assert context.trace_id == "a" * 32
     assert turn.user_transcript == "Question"
     assert turn.played_answer_transcript == "Answer"
@@ -1683,6 +1715,283 @@ def test_v2_admission_rejection_is_bounded_data_without_provider_call(
     response = _post_session(app, _v2_payload())
     assert response.get_json()["code"] == 0
     assert response.get_json()["data"] == expected
+
+
+_OFFER = "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=private-offer\r\nt=0 0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n"
+_ANSWER = _OFFER.replace("private-offer", "private-answer")
+
+
+@pytest.fixture
+def gpt_session(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[Flask, Mock]]:
+    """Exercise course selection, context and the actual adapter with synthetic I/O."""
+    from flaskr.service.learn.ask import context
+    from flaskr.service.memory import MemorySnapshot
+
+    app = _route_app(monkeypatch, enabled=False)
+    _stub_session_access(monkeypatch)
+    course = SimpleNamespace(
+        ask_model="gpt-live-1.1",
+        ask_mode=1,
+        ask_prompt="Private follow-up instructions",
+        ask_provider_config={
+            "provider": "llm",
+            "mode": "provider_only",
+            "config": {"live_voice": "pearl"},
+        },
+    )
+    monkeypatch.setattr(routes, "get_follow_up_info_v2", lambda *_a, **_k: course)
+    monkeypatch.setattr(
+        routes, "load_user_aggregate", lambda bid: SimpleNamespace(user_id=bid)
+    )
+    monkeypatch.setattr(
+        context, "load_memory", lambda *_a, **_k: MemorySnapshot(variables={})
+    )
+    anchor = SimpleNamespace(
+        progress_record_bid="progress-1", content_text="Passage", generated_block_bid=""
+    )
+    monkeypatch.setattr(context, "_load_latest_active_element_row", lambda _: anchor)
+    history = []
+    for provider, label in [(None, "Legacy"), ("google", "Gemini"), ("openai", "GPT")]:
+        payload = {"interaction_mode": "live_voice"}
+        if provider:
+            payload["live_provider"] = provider
+        history.extend(
+            SimpleNamespace(
+                element_type=kind,
+                content_text=f"{label} {kind}",
+                payload=json.dumps(payload),
+            )
+            for kind in ("ask", "answer")
+        )
+    monkeypatch.setattr(context, "find_follow_up_element_rows", lambda *_: history)
+    monkeypatch.setattr(
+        routes,
+        "mint_gemini_live_ephemeral_token",
+        lambda **_kwargs: pytest.fail("GPT cannot fall back to Gemini"),
+    )
+    response = Mock(status_code=201)
+    response.json.return_value = {
+        "transport": {"type": "webrtc", "sdp": _ANSWER},
+        "id": "private-upstream-id",
+    }
+    post = Mock(return_value=response)
+    monkeypatch.setattr(requests, "post", post)
+    with config_overrides(
+        {
+            "GPT_LIVE_ENABLED": True,
+            "GEMINI_LIVE_ENABLED": False,
+            "OPENAI_BASE_URL": "https://api.openai.com/v1",
+            "OPENAI_API_KEY": "private-server-key",
+        }
+    ):
+        yield app, post
+
+
+def test_gpt_only_session_uses_course_voice_and_private_provider_context(
+    monkeypatch: pytest.MonkeyPatch,
+    gpt_session: tuple[Flask, Mock],
+) -> None:
+    app, post = gpt_session
+    complete = Mock(return_value=True)
+    monkeypatch.setattr(routes, "complete_admission", complete)
+    response = _post_session(
+        app,
+        _v2_payload(
+            webrtc_offer=_OFFER,
+            model="client-override",
+            voice_name="Kore",
+            api_base_url="https://untrusted.invalid",
+        ),
+    )
+    data = response.get_json()["data"]
+    assert data["operation_status"] == "issued"
+    assert data["live_provider"] == "openai"
+    assert data["webrtc_answer"] == _ANSWER
+    assert 894_999 <= data["expires_in_ms"] <= 895_001
+    assert data["admission_revision"] == "revision-1"
+    assert response.headers["Cache-Control"] == "no-store"
+    assert {"ephemeral_token", "history", "setup", "websocket_url"}.isdisjoint(data)
+
+    post.assert_called_once()
+    call = post.call_args
+    assert (
+        call.args[0] if call.args else call.kwargs["url"]
+    ) == "https://api.openai.com/v1/live/sessions"
+    assert call.kwargs["headers"]["Authorization"] == "Bearer private-server-key"
+    assert call.kwargs["allow_redirects"] is False
+    assert call.kwargs["timeout"]
+    payload = call.kwargs["json"]
+    assert payload["transport"] == {"type": "webrtc", "sdp": _OFFER}
+    session = payload["session"]
+    assert session["model"] == "gpt-live-1.1"
+    assert session["audio"]["output"]["voice"] == "pearl"
+    assert session["store"] is False
+    assert session["client"]["data_channel"]["allowed_client_events"] == [
+        "session.close"
+    ]
+    assert "Private follow-up instructions" in session["instructions"]
+    assert [
+        (item["role"], item["content"][0]["text"]) for item in session["input"]
+    ] == [("assistant", "Passage"), ("user", "GPT ask"), ("assistant", "GPT answer")]
+    assert "Gemini" not in json.dumps(payload)
+    assert "Legacy" not in json.dumps(payload)
+
+    complete.assert_called_once()
+    stored = complete.call_args.kwargs["session_payload"]
+    binding = session_store._decode_session(stored).binding
+    assert binding.model == "gpt-live-1.1"
+    assert binding.voice_name == "pearl"
+    assert binding.expires_at_epoch == _admission().issued_at_ms / 1000 + 900
+    for private in (
+        "private-server-key",
+        "private-offer",
+        "private-upstream-id",
+        "Private follow-up instructions",
+        "GPT ask",
+    ):
+        assert private not in response.get_data(as_text=True)
+        assert private not in stored
+    assert "private-answer" not in stored
+
+
+def test_gpt_readiness_needs_no_gemini_discovery_or_paid_setup(
+    monkeypatch: pytest.MonkeyPatch, gpt_session: tuple[Flask, Mock]
+) -> None:
+    app, post = gpt_session
+    readiness = Mock(return_value={"status": "ready"})
+    monkeypatch.setattr(routes, "live_follow_up_readiness", readiness)
+    monkeypatch.setattr(
+        routes,
+        "is_live_follow_up_model_available",
+        lambda model: (
+            model == "gpt-live-1.1" or pytest.fail("Unexpected Gemini lookup")
+        ),
+    )
+    response = app.test_client().get(
+        "/api/learn/live-follow-up/readiness?provider=openai"
+    )
+    assert response.get_json()["data"] == {"status": "ready"}
+    readiness.assert_called_once_with(app, enabled=True)
+    post.assert_not_called()
+
+
+def test_gemini_session_gets_legacy_and_google_history_but_no_gpt_turns(
+    monkeypatch: pytest.MonkeyPatch, gpt_session: tuple[Flask, Mock]
+) -> None:
+    app, post = gpt_session
+    info = SimpleNamespace(
+        ask_mode=1,
+        ask_model=routes.GEMINI_LIVE_MODEL_ID,
+        ask_prompt="",
+        ask_provider_config={},
+    )
+    monkeypatch.setattr(routes, "get_follow_up_info_v2", lambda *_a, **_k: info)
+    monkeypatch.setattr(routes, "is_gemini_live_enabled", lambda: True)
+    monkeypatch.setattr(
+        routes,
+        "is_live_follow_up_model_available",
+        lambda model: model == info.ask_model,
+    )
+    monkeypatch.setattr(
+        routes,
+        "mint_gemini_live_ephemeral_token",
+        lambda **kwargs: _token(kwargs["current_time"]),
+    )
+    with config_overrides({"GEMINI_API_KEY": "synthetic", "GPT_LIVE_ENABLED": False}):
+        data = _post_session(app, _v2_payload()).get_json()["data"]
+    assert data["live_provider"] == "google"
+    assert [
+        turn["parts"][0]["text"] for turn in data["history"]["clientContent"]["turns"]
+    ] == ["Passage", "Legacy ask", "Legacy answer", "Gemini ask", "Gemini answer"]
+    post.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"GPT_LIVE_ENABLED": False},
+        {"OPENAI_API_KEY": ""},
+        {"OPENAI_BASE_URL": "http://provider.invalid/v1"},
+        {"OPENAI_BASE_URL": "https://name:pass@provider.invalid/v1"},
+        {"OPENAI_BASE_URL": "https://provider.invalid/v1?private=data"},
+        {"OPENAI_BASE_URL": "https://provider.invalid/v1#private"},
+        {"OPENAI_BASE_URL": "https://provider.invalid:nan/v1"},
+    ],
+)
+def test_gpt_unavailable_or_unsafe_configuration_fails_before_admission(
+    monkeypatch: pytest.MonkeyPatch,
+    gpt_session: tuple[Flask, Mock],
+    overrides: dict[str, object],
+) -> None:
+    app, post = gpt_session
+    begin = Mock()
+    monkeypatch.setattr(routes, "begin_admission", begin)
+    with config_overrides(overrides), pytest.raises(AppError):
+        _post_session(app, _v2_payload(webrtc_offer=_OFFER))
+    begin.assert_not_called()
+    post.assert_not_called()
+
+
+@pytest.mark.parametrize("offer", [None, "", 42, "invalid"])
+def test_invalid_offer_cannot_use_capacity_or_reach_provider(
+    monkeypatch: pytest.MonkeyPatch, gpt_session: tuple[Flask, Mock], offer: object
+) -> None:
+    app, post = gpt_session
+    begin = Mock()
+    monkeypatch.setattr(routes, "begin_admission", begin)
+    with pytest.raises(AppError):
+        _post_session(app, _v2_payload(webrtc_offer=offer))
+    begin.assert_not_called()
+    post.assert_not_called()
+
+
+def test_gpt_rejected_by_shared_ownership_never_reaches_provider(
+    monkeypatch: pytest.MonkeyPatch, gpt_session: tuple[Flask, Mock]
+) -> None:
+    app, post = gpt_session
+    conflict = {"operation_status": "rejected", "error_code": "ownership_conflict"}
+    monkeypatch.setattr(
+        routes, "begin_admission", Mock(return_value=AdmissionResult(conflict))
+    )
+    assert (
+        _post_session(app, _v2_payload(webrtc_offer=_OFFER)).get_json()["data"]
+        == conflict
+    )
+    post.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "outcome", ["timeout", "rejected", "cancelled", "malformed", "redirect"]
+)
+def test_failed_gpt_handshake_never_retries_or_discloses_late_answer(
+    monkeypatch: pytest.MonkeyPatch, gpt_session: tuple[Flask, Mock], outcome: str
+) -> None:
+    app, post = gpt_session
+    if outcome == "timeout":
+        post.side_effect = requests.Timeout("sensitive-diagnostic")
+    elif outcome == "malformed":
+        post.return_value.json.return_value = {
+            "transport": {"type": "webrtc", "sdp": "invalid"}
+        }
+    elif outcome in {"rejected", "redirect"}:
+        post.return_value.status_code = 400 if outcome == "rejected" else 307
+        post.return_value.json.return_value = {"error": "sensitive-diagnostic"}
+    complete = Mock(return_value=False)
+    fail = Mock()
+    monkeypatch.setattr(routes, "complete_admission", complete)
+    monkeypatch.setattr(routes, "fail_admission", fail)
+
+    response = _post_session(app, _v2_payload(webrtc_offer=_OFFER))
+    post.assert_called_once()
+    assert response.get_json()["data"]["operation_status"] == "failed"
+    assert "sensitive-diagnostic" not in response.get_data(as_text=True)
+    assert "private-answer" not in response.get_data(as_text=True)
+    if outcome == "cancelled":
+        complete.assert_called_once()
+    else:
+        complete.assert_not_called()
+        fail.assert_called_once()
+        assert fail.call_args.kwargs.get("undisclosed", True) is (outcome == "rejected")
 
 
 def test_v2_success_binds_metadata_before_returning_one_original_token(

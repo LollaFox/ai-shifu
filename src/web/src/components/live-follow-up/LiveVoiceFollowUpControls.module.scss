@@ -173,3 +173,7 @@ $ring-trim: 2px;
     transform: rotate(1turn);
   }
 }
+
+.action.blocked::before {
+  background: #64748b;
+}

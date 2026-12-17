@@ -48,6 +48,7 @@
   "listenPlaybackSpeedLabel": "ความเร็วการเล่น",
   "listenPlaybackSpeedValue": "{speed}x",
   "liveVoiceActive": "การสนทนาด้วยเสียงเปิดอยู่",
+  "liveVoiceBusy": "กำลังสนทนาด้วยเสียงอยู่ในหน้าอื่น",
   "liveVoiceCapacityScopes": {
     "active_sessions": "เซสชันเสียงที่ใช้งานอยู่ของทั้งระบบถึงขีดจำกัดแล้ว",
     "global_credentials": "ข้อมูลรับรองเสียงที่ยังไม่หมดอายุของทั้งระบบถึงขีดจำกัดแล้ว",
