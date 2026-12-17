@@ -90,6 +90,12 @@ audio. An interruption within a single caption keeps an estimated prefix
 ending at a word boundary. A brief gap in the discarded answer cannot
 restore playback while the interrupting learner is still talking.
 
+When the server rejects a skewed device clock, the browser saves the
+correction for the next manual Start without replaying the offer. The server
+waits at most ten seconds for GPT setup. A late response cannot complete
+admission. A definite failure before disclosure releases capacity, while
+an uncertain outcome retains the credential reservation.
+
 The first ownership validation must succeed before the browser applies a
 GPT answer. A lost response allows a metadata lookup to retire the matching
 issued session only. The credential reservation remains. The browser uses
@@ -97,9 +103,11 @@ the beginning of the admission request as the conservative bound for the
 server's remaining lifetime, so a delayed response can shorten a call by
 up to the request duration. Neither pause nor microphone mute extends it.
 
-The focused server, Redis, settings and browser checks used synthetic providers.
-The base web type check has eight diagnostics in existing tests. Deployment
-and typed-question acceptance remain outside this work.
+The focused server, Redis, settings and browser checks completed the voice
+prototype acceptance in [#34](https://github.com/LollaFox/ai-shifu/issues/34).
+The updated UI base at `2fb0a27bc` has nine web type errors in existing tests.
+[Deferred work](#out-of-scope-for-v1) covers typed questions and deployment,
+including physical microphone checks before release.
 
 ### Paid voice checks
 
@@ -121,9 +129,11 @@ Both initial connections delivered sound. In the first call, the provider
 caption timestamp led local playback by about 1.3 seconds. The initial
 transcript omitted the answer. In the second, a trailing learner caption
 split the question and some words fell outside the sampled playback windows.
-The browser now measures the clock offset on first audible output, allows
-for caption granularity and uses microphone activity to distinguish a new
-question. Both fresh verification calls produced the expected paired turn.
+Both fresh verification calls produced the expected paired turn.
+Offline review cases also cover audio arriving before the first caption.
+The browser keeps local playback intervals until it can measure the offset
+against a caption. It matches delayed learner words to microphone activity
+during the utterance, even when a later question is already underway.
 The offline timing cases are in
 [`gpt-transcript.test.ts`](../../../src/web/src/components/live-follow-up/gpt-transcript.test.ts).
 This check did not exercise a physical microphone or a deployed database.
