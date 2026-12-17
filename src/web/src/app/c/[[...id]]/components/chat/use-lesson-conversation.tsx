@@ -1205,6 +1205,7 @@ function useLessonConversation({
                       elementRecord.generated_block_bid || itemBid,
                     messageContent: elementRecord.content || '',
                     messagePayload: elementRecord.payload,
+                    messageRunEventSeq: elementRecord.run_event_seq,
                     insertionMode: 'anchor',
                   }),
                 );
@@ -1580,6 +1581,7 @@ function useLessonConversation({
             messageGeneratedBlockBid: item.generated_block_bid || itemBid,
             messageContent: item.content || '',
             messagePayload: item.payload,
+            messageRunEventSeq: item.run_event_seq,
             isHistory: true,
             insertionMode: 'anchor',
           });

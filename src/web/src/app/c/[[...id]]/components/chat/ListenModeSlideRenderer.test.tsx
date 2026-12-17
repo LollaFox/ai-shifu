@@ -2643,6 +2643,47 @@ describe('ListenModeSlideRenderer', () => {
     expect(liveVoice.start).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [0, true],
+    [undefined, false],
+  ] as const)(
+    'opens Ask with dictation only for saved feedback (event %s)',
+    async (sequence, available) => {
+      mockSlideCurrentElement = { blockBid: 'feedback', type: 'text' };
+      render(
+        <ListenModeSlideRenderer
+          items={[
+            {
+              type: 'content',
+              element_type: 'text',
+              content: 'Review your answer.',
+              element_bid: 'feedback',
+              parent_element_bid: 'exercise',
+              isHistory: true,
+              run_event_seq: sequence,
+              is_speakable: true,
+              is_marker: true,
+            },
+          ]}
+          mobileStyle={false}
+          chatRef={createChatRef()}
+        />,
+      );
+      fireEvent.click(
+        await screen.findByRole('button', { name: 'module.chat.ask' }),
+      );
+      await waitFor(() =>
+        expect(mockAskBlock).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            element_bid: 'feedback',
+            isExpanded: true,
+            hasDictationAnchor: available,
+          }),
+        ),
+      );
+    },
+  );
+
   it.each([false, true])(
     'opens the original AskBlock for Live without connecting (mobile=%s)',
     async mobileStyle => {

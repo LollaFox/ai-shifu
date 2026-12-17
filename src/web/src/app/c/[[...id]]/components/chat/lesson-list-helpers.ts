@@ -18,6 +18,7 @@ export const upsertAskMessageByParent = (
     messageType: typeof BLOCK_TYPE.ASK | typeof BLOCK_TYPE.ANSWER;
     messageElementBid?: string;
     messageGeneratedBlockBid?: string;
+    messageRunEventSeq?: number;
     messageContent: string;
     messagePayload?: StudyRecordItem['payload'];
     isHistory?: boolean;
@@ -38,6 +39,7 @@ export const upsertAskMessageByParent = (
     `${messageType}-${parentElementBid}`;
   const nextMessage: ChatContentItem = {
     element_bid: resolvedMessageElementBid,
+    run_event_seq: params.messageRunEventSeq,
     generated_block_bid:
       params.messageGeneratedBlockBid || resolvedMessageElementBid,
     parent_element_bid: parentElementBid,
