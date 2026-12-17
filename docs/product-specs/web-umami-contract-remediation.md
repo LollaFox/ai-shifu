@@ -157,10 +157,12 @@ keys, labels, personal information, answers and memory contents are excluded.
   Each successful API save emits once with its submission snapshot; renders,
   option loading and Live-to-text availability checks emit nothing. There is
   no persisted deduplication. Tracking failures never change save behavior.
-- The table below lists the complete application payload. The transport adds
-  no implicit business fields. The course ID is a stable, pseudonymous,
-  high-cardinality string. Save type, follow-up mode, optional `live_provider`,
-  price tier and model indexes are bounded, non-personal enums. Toggles and
+- The `creator_shifu_setting_save` row in the
+  [authoring event table](#authoring-event-payloads) lists the complete
+  application payload. The transport adds no implicit business fields.
+  The course ID is a stable, pseudonymous, high-cardinality string.
+  Save type, follow-up mode, optional `live_provider`, price tier and model
+  indexes are bounded, non-personal enums. Toggles and
   fallback flags are booleans. Fallback flags support adoption analysis only
   and must never determine billing or audit decisions. Regression coverage
   verifies timing, privacy, exclusions, failure isolation and edits during saves.
@@ -287,6 +289,8 @@ are excluded. The chapter values are distinct from the sidebar controls
 `outline_expand` and `outline_collapse`. Tests cover visible chapter changes,
 pointer and key-repeat exclusions, and continued toggling when tracking fails.
 New control values start at release with no backfill.
+
+### Authoring event payloads
 
 | Event                          | Exact trigger                                                                | Complete payload                                                                                                                                                                                                               |
 | ------------------------------ | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

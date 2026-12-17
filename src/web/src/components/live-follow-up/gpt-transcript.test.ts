@@ -68,6 +68,79 @@ describe('GPT spoken transcript', () => {
     );
   });
 
+  it('revisits out-of-order words as the first audible interval grows', () => {
+    const { transcript, show, save, caption } = conversation();
+    caption('input', 'Count to four', 600, 1245);
+    transcript.sample(2660, true, 85);
+    transcript.sample(2980, true, 85);
+    caption('output', ' four', 2000, 2980);
+    caption('output', 'One', 1400, 3000);
+    caption('output', ' two', 1600, 3020);
+    caption('output', ' three', 1800, 3040);
+    transcript.sample(3500, true, 85);
+    expect(show.mock.lastCall?.[0].playedAnswerTranscript).toBe(
+      'One two three four',
+    );
+    transcript.flush(3520);
+    expect(save.mock.lastCall?.[0].playedAnswerTranscript).toBe(
+      'One two three four',
+    );
+  });
+
+  it('keeps the displayed reply when a stale caption arrives after playback', () => {
+    const { transcript, show, save, caption } = conversation();
+    caption('input', 'How?', 0, 250);
+    caption('output', 'Here.', 1800, 2700);
+    transcript.sample(2900, true, 85);
+    transcript.sample(3300, true, 85);
+    transcript.sample(3320, false, 85);
+    const reply = expect.objectContaining({
+      userTranscript: 'How?',
+      playedAnswerTranscript: 'Here.',
+    });
+    expect(show.mock.lastCall?.[0]).toEqual(reply);
+    caption('output', 'Unheard.', 1200, 3450);
+    transcript.flush(3500);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save).toHaveBeenCalledWith(reply);
+    expect(show.mock.lastCall?.[0]).toEqual(reply);
+  });
+
+  it('recovers the delayed reply when a stale caption arrives during playback', () => {
+    const { transcript, show, save, caption } = conversation();
+    caption('input', 'How?', 0, 250);
+    transcript.sample(2900, true, 85);
+    caption('output', 'Unheard.', 1200, 3100);
+    transcript.sample(3300, true, 85);
+    transcript.sample(3320, false, 85);
+    caption('output', 'Here.', 1800, 3450);
+    transcript.flush(3500);
+    const reply = expect.objectContaining({
+      userTranscript: 'How?',
+      playedAnswerTranscript: 'Here.',
+    });
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save).toHaveBeenCalledWith(reply);
+    expect(show.mock.lastCall?.[0]).toEqual(reply);
+  });
+
+  it('keeps the interrupted reply when a disconnected caption arrives after the cut', () => {
+    const { transcript, save, caption } = conversation();
+    caption('input', 'How?', 0, 250);
+    transcript.sample(2900, true, 85);
+    caption('output', 'Here.', 1200, 3100);
+    transcript.sample(3300, true, 85);
+    transcript.interrupt(3320);
+    caption('output', 'Unheard.', 1800, 3450);
+    transcript.flush(3500);
+    expect(save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        playedAnswerTranscript: 'Here.',
+        interrupted: true,
+      }),
+    );
+  });
+
   it('does not stretch a stale caption to the first audible reply', () => {
     const { transcript, save, caption } = conversation();
     caption('input', 'How?', 0, 250);
@@ -87,7 +160,7 @@ describe('GPT spoken transcript', () => {
     [2600, 2800, 3300],
     [3230, 3430, 3430],
   ])(
-    'keeps a late word at %i–%i ms before the interruption at %i ms',
+    'keeps a late word at %i–%i ms before the next question at %i ms',
     (wordStart, wordEnd, nextStart) => {
       const { transcript, save, caption } = conversation();
       transcript.sample(600, false, 85, true);
