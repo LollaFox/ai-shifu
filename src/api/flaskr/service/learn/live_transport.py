@@ -2,6 +2,19 @@
 
 from dataclasses import dataclass
 from datetime import datetime
+from enum import Enum, auto
+
+
+class LiveAdmissionMode(Enum):
+    """How the transport allocates provider resources before browser delivery."""
+
+    BROWSER_CREDENTIAL = auto()
+    SERVER_SESSION = auto()
+
+    @property
+    def can_release_before_disclosure(self) -> bool:
+        """Only a private browser credential can never have been used."""
+        return self is LiveAdmissionMode.BROWSER_CREDENTIAL
 
 
 @dataclass(frozen=True)

@@ -3,7 +3,11 @@ import {
   type SpeakerMessage,
   type SpeakerRole,
 } from './gpt-speaker-messages';
-import type { LiveTurnCommit } from './live-follow-up-turn-writer';
+import {
+  fitsGptLiveTurnReport,
+  type LiveSpeakerReply,
+  type LiveTurnCommit,
+} from './live-follow-up-turn-report';
 
 export type GptCaption = {
   start_ms: number;
@@ -44,9 +48,12 @@ const TERMINAL_PUNCTUATION = /(?:[?!。！？؟।]|(?<!\.)\.)\s*$/u;
 const TEACHER_QUIET_MS = 720;
 const CAPTION_GRACE_MS = 320;
 const CAPTION_REORDER_MS = 120;
+const CAPTION_LEAD_MS = 600;
+const QUEUED_AUDIO_GAP_MS = 220;
+const DECODED_EDGE_SLACK_MS = 80;
 const INPUT_ONSET_SLACK_MS = 160;
 
-class QuietSignal {
+export class QuietSignal {
   private last?: number;
   private since?: number;
 
@@ -63,7 +70,15 @@ class QuietSignal {
   }
 
   duration(at: number) {
-    return this.since === undefined ? 0 : at - this.since;
+    return this.since === undefined ||
+      this.last === undefined ||
+      at - this.last > MAX_SAMPLE_GAP_MS
+      ? 0
+      : at - this.since;
+  }
+
+  get quietSince() {
+    return this.since;
   }
 }
 
@@ -79,16 +94,21 @@ export class GptTranscript {
   private readonly playback: Playback[] = [];
   private playing?: Playback;
   private lag?: number;
+  private lastAlignedLag?: number;
   private lastOutputStart = -Infinity;
   private lastInputStart = -Infinity;
   private discardInputBefore = -Infinity;
   private discardOutputBefore = -Infinity;
+  private discardOutputMediaThrough = -Infinity;
   private nextIndex = 1;
+  private lastVisibleStudent = 0;
   private hadExchange = false;
+  private reportLimitReached = false;
 
   constructor(
     private readonly show: (message: GptTranscriptMessage) => void,
     private readonly save: (turn: LiveTurnCommit) => void,
+    private readonly onReportLimit?: () => void,
   ) {}
 
   get exchanged() {
@@ -110,6 +130,7 @@ export class GptTranscript {
   // A valid caption is also a fallback when it precedes the local onset.
   caption(event: GptCaption, receivedAt = event.end_ms) {
     if (
+      this.reportLimitReached ||
       (event.type !== 'session.input_transcript.delta' &&
         event.type !== 'session.output_transcript.delta') ||
       !Number.isFinite(event.start_ms) ||
@@ -129,7 +150,11 @@ export class GptTranscript {
         this.playbackTime(event.start_ms) < this.discardOutputBefore
       )
         return;
-      if (event.start_ms < this.lastOutputStart) return;
+      if (
+        event.end_ms <= this.discardOutputMediaThrough ||
+        event.start_ms < this.lastOutputStart
+      )
+        return;
       this.lastCaption.assistant = Math.max(
         this.lastCaption.assistant,
         receivedAt,
@@ -149,13 +174,14 @@ export class GptTranscript {
     const student = active ?? this.startLearner(event.start_ms);
     this.lastCaption.user = Math.max(this.lastCaption.user, receivedAt);
     this.lastInputStart = event.start_ms;
-    this.messages.append(student, event.delta);
+    if (!this.append(student, event.delta)) return;
     this.render();
-    return !active;
+    return active ? undefined : event.start_ms;
   }
 
   /** Returns true on a new question onset, independent of any caption or gain. */
   observeLearner(at: number, speaking: boolean | undefined) {
+    if (this.reportLimitReached) return false;
     this.learnerQuiet.observe(at, speaking);
     const active = this.messages.active.user;
     if (speaking && !active) {
@@ -186,6 +212,7 @@ export class GptTranscript {
     audible: boolean,
     windowMs: number,
   ) {
+    if (this.reportLimitReached) return;
     this.teacherQuiet.observe(at, incoming);
     if (audible && this.hasStudent) {
       if (!this.playing) {
@@ -228,6 +255,34 @@ export class GptTranscript {
     return media + (this.lag ?? 0);
   }
 
+  queuedOutputThrough(at: number) {
+    const firstSpan = this.playback[0];
+    const estimate =
+      firstSpan &&
+      this.pending.find(
+        caption =>
+          caption.receivedAt <= at && this.fitsOnset(firstSpan, caption),
+      );
+    const lag =
+      this.lag ??
+      (estimate
+        ? Math.max(0, firstSpan.onset - estimate.start_ms)
+        : this.lastAlignedLag) ??
+      0;
+    let through = at;
+    // Only queued text available at the cut can describe the old answer.
+    // The estimated timeline must remain connected to its decoded output.
+    for (const caption of this.pending) {
+      if (
+        caption.receivedAt <= at &&
+        caption.start_ms + lag <= through + QUEUED_AUDIO_GAP_MS
+      ) {
+        through = Math.max(through, caption.end_ms + lag);
+      }
+    }
+    return through;
+  }
+
   interrupt() {
     this.playing = undefined;
     const reply = this.messages.active.assistant;
@@ -242,7 +297,10 @@ export class GptTranscript {
     this.finish('assistant');
     // Last-frame RMS straddles the start of audio. The spans still further
     // constrain which caption intervals can become visible.
-    this.discardOutputBefore = Math.max(this.discardOutputBefore, at - 80);
+    this.discardOutputBefore = Math.max(
+      this.discardOutputBefore,
+      at - DECODED_EDGE_SLACK_MS,
+    );
     for (let i = this.pending.length - 1; i >= 0; i--) {
       const caption = this.pending[i];
       if (
@@ -255,7 +313,21 @@ export class GptTranscript {
     }
   }
 
+  canSubmitTyped(question: string): boolean {
+    if (this.reportLimitReached || !question.trim()) return false;
+    const hasNoiseReservation = this.exchanges.at(-1)?.user.text.trim() === '';
+    const turnIndex = this.nextIndex - Number(hasNoiseReservation);
+    // SpeakerMessages emits a 32-character hex ID. Use that width before
+    // allocating the real ID so preflight leaves the transcript untouched.
+    return fitsGptLiveTurnReport(
+      turnIndex,
+      { messageId: '0'.repeat(32), text: question },
+      [],
+    );
+  }
+
   typed(question: string, at: number) {
+    if (!this.canSubmitTyped(question)) return;
     this.finish('user');
     this.finish('assistant');
     this.playing = undefined;
@@ -263,7 +335,7 @@ export class GptTranscript {
     this.pending.length = 0;
     this.playback.length = 0;
     const student = this.startLearner(at);
-    this.messages.append(student, question);
+    this.append(student, question);
     this.finish('user');
   }
 
@@ -299,6 +371,40 @@ export class GptTranscript {
     return user;
   }
 
+  private append(message: SpeakerMessage, delta: string) {
+    const exchange = this.exchanges.find(
+      ({ user }) => user.turnIndex === message.turnIndex,
+    );
+    if (!exchange) return false;
+
+    const next = { ...message, text: message.text + delta };
+    const learner = message.role === 'user' ? next : exchange.user;
+    const replies = exchange.replies.map(reply =>
+      reply === message ? next : reply,
+    );
+    if (!this.checkReport(learner, replies)) return false;
+
+    this.messages.append(message, delta);
+    return true;
+  }
+
+  private checkReport(learner: SpeakerMessage, replies: LiveSpeakerReply[]) {
+    if (this.reportLimitReached) return false;
+    if (
+      fitsGptLiveTurnReport(
+        learner.turnIndex,
+        learner,
+        replies.filter(reply => reply.text.trim()),
+      )
+    )
+      return true;
+
+    // Leave the visible prefix intact so normal shutdown can save it.
+    this.reportLimitReached = true;
+    this.onReportLimit?.();
+    return false;
+  }
+
   private finish(role: SpeakerRole) {
     const message = this.messages.active[role];
     if (!message) return;
@@ -308,6 +414,15 @@ export class GptTranscript {
       for (let i = this.playback.length - 1; i >= 0; i--) {
         const span = this.playback[i];
         if (span.message !== message) continue;
+        // Remember retired media even when none of its captions arrived in
+        // time to establish an offset. A delayed fragment in that interval
+        // cannot be the first caption used to align the next reply.
+        this.discardOutputMediaThrough = Math.max(
+          this.discardOutputMediaThrough,
+          span.to -
+            (this.lag ?? this.lastAlignedLag ?? 0) -
+            DECODED_EDGE_SLACK_MS,
+        );
         if (this.lag !== undefined) {
           this.discardOutputBefore = Math.max(
             this.discardOutputBefore,
@@ -318,8 +433,16 @@ export class GptTranscript {
       }
       // A queued fragment can trail playback or belong to a new message.
       // Only prune text whose interval is already behind the published prefix.
-      while (this.pending[0]?.start_ms < this.lastOutputStart)
+      while (
+        this.pending[0] &&
+        (this.pending[0].start_ms < this.lastOutputStart ||
+          this.pending[0].end_ms <= this.discardOutputMediaThrough)
+      ) {
         this.pending.shift();
+      }
+      // A later reply can see a different network/jitter-buffer delay. Its
+      // first unpublished word can establish a new playback alignment.
+      this.lag = undefined;
     }
     this.render();
   }
@@ -360,7 +483,7 @@ export class GptTranscript {
       }
       this.pending.shift();
       if (span.message.final) continue;
-      this.messages.append(span.message, caption.delta);
+      if (!this.append(span.message, caption.delta)) break;
       this.lastOutputStart = caption.start_ms;
       changed = true;
     }
@@ -372,26 +495,56 @@ export class GptTranscript {
     if (!span) return;
     // Hold the first alignment briefly. A caption can arrive before an
     // earlier caption, and a stale preamble can be too early for this audio.
-    const first = this.pending.find(
-      caption =>
-        caption.start_ms <= span.to &&
-        span.from - caption.receivedAt <= caption.receivedAt - caption.start_ms,
-    );
+    const first = this.pending.find(caption => this.fitsOnset(span, caption));
     if (
       first &&
       (first.receivedAt <= span.onset ||
         at - first.receivedAt >= CAPTION_REORDER_MS)
     ) {
       this.lag = Math.max(0, span.onset - first.start_ms);
+      this.lastAlignedLag = this.lag;
     }
   }
 
+  private fitsOnset(span: Playback, caption: TimedCaption) {
+    return (
+      caption.start_ms <= span.to &&
+      span.from - caption.receivedAt <=
+        Math.max(CAPTION_LEAD_MS, caption.receivedAt - caption.start_ms)
+    );
+  }
+
   private render(ending = false) {
-    for (const { user, replies } of this.exchanges) {
+    for (const exchange of this.exchanges) {
+      const { user, replies } = exchange;
       if (!user.text.trim()) continue;
       this.publish(user);
-      for (const reply of replies) {
-        if (reply.text.trim()) this.publish(reply);
+      this.lastVisibleStudent = Math.max(
+        this.lastVisibleStudent,
+        user.turnIndex,
+      );
+      for (const reply of [...replies]) {
+        if (!reply.text.trim()) continue;
+        if (
+          !this.shown.has(reply.messageId) &&
+          reply.turnIndex < this.lastVisibleStudent
+        ) {
+          // The browser has already shown the next learner message. Keep the
+          // earlier reply only if it had a visible position before that.
+          if (exchange.interrupted) continue;
+          const displayed = this.exchanges.find(
+            ({ user }) => user.turnIndex === this.lastVisibleStudent,
+          )!;
+          if (
+            !this.checkReport(displayed.user, [...displayed.replies, reply])
+          ) {
+            continue;
+          }
+          replies.splice(replies.indexOf(reply), 1);
+          reply.turnIndex = displayed.user.turnIndex;
+          displayed.replies.push(reply);
+        }
+        this.publish(reply);
       }
     }
     while (this.exchanges.length > (ending ? 0 : 1)) {

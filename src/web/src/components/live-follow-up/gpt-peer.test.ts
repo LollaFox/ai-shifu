@@ -99,6 +99,8 @@ it('starts and submits typed questions with no microphone and correlates deliver
   peer.activate(false);
   peer.registerTyped('initial', 'My first question');
   expect(sent).not.toHaveBeenCalled();
+  provider({ type: 'session.thinking.appended', client_event_id: 'initial' });
+  expect(onTypedReceipt).not.toHaveBeenCalled();
   const wire = JSON.stringify({
     type: 'session.thinking.append',
     event_id: 'next',
@@ -126,6 +128,11 @@ it('starts and submits typed questions with no microphone and correlates deliver
     'rejected',
     'A rejected question',
   );
+  peer.sendTyped(
+    wire.replace('"next"', '"latest"'),
+    'latest',
+    'Latest question',
+  );
   provider({ type: 'error', error: { client_event_id: 'rejected' } });
   provider({ type: 'error', error: { client_event_id: 'rejected' } });
   provider({ type: 'session.thinking.appended', client_event_id: 'rejected' });
@@ -133,11 +140,12 @@ it('starts and submits typed questions with no microphone and correlates deliver
   expect(onTypedReceipt).toHaveBeenCalledTimes(1);
   expect(onTypedError).toHaveBeenCalledTimes(1);
   expect(onTypedError).toHaveBeenCalledWith('rejected');
-  expect(sent).toHaveBeenCalledTimes(3);
+  expect(sent).toHaveBeenCalledTimes(4);
   expect(show.mock.calls.map(([message]) => message.text)).toEqual([
     'My first question',
     'Next question',
     'A rejected question',
+    'Latest question',
   ]);
   peer.close();
 });
@@ -156,7 +164,12 @@ it('drains old audio independently of the receipt and keeps an enabled microphon
     .spyOn(window.HTMLMediaElement.prototype, 'play')
     .mockResolvedValue();
   const output = { kind: 'audio', readyState: 'live', enabled: true, level: 0 };
-  const microphone = { ...output, stop: jest.fn() };
+  const clone = { ...output, stop: jest.fn() };
+  const microphone = {
+    ...output,
+    stop: jest.fn(),
+    clone: jest.fn(() => clone),
+  };
   const originalStream = window.MediaStream;
   const originalMediaDevices = Object.getOwnPropertyDescriptor(
     navigator,
@@ -235,6 +248,7 @@ it('drains old audio independently of the receipt and keeps an enabled microphon
     now = at;
     nextFrame?.(at);
   };
+  let replacement: GptPeer | undefined;
   try {
     await peer.offer();
     rtc.ontrack!({ track: output });
@@ -253,6 +267,12 @@ it('drains old audio independently of the receipt and keeps an enabled microphon
     frame(40);
     expect(peer.audibleNow).toBe(true);
 
+    provider({
+      type: 'session.output_transcript.delta',
+      delta: 'Old answer, including its queued continuation.',
+      start_ms: 0,
+      end_ms: 1030,
+    });
     peer.sendTyped('{}', 'follow-up', 'Say the next thing.');
     expect(microphone.enabled).toBe(true);
     expect(peer.audibleNow).toBe(false);
@@ -268,51 +288,114 @@ it('drains old audio independently of the receipt and keeps an enabled microphon
     output.level = 0;
     for (let at = 520; at <= 760; at += 20) frame(at);
     output.level = 0.4;
-    frame(780);
+    for (let at = 780; at <= 980; at += 20) frame(at);
+    expect(peer.audibleNow).toBe(false);
+    expect(onAudibleReply).toHaveBeenCalledTimes(1);
+
+    output.level = 0;
+    for (let at = 1000; at <= 1080; at += 20) frame(at);
+    output.level = 0.4;
+    frame(1100);
     expect(peer.audibleNow).toBe(true);
     expect(onAudibleReply).toHaveBeenCalledTimes(2);
     expect(onAudibleReply).toHaveBeenLastCalledWith('follow-up');
 
     output.level = 0;
-    frame(800);
+    frame(1120);
     microphone.level = 0.3;
-    frame(820);
+    frame(1140);
     provider({
       type: 'session.input_transcript.delta',
       delta: 'I was saying',
-      start_ms: 810,
-      end_ms: 830,
+      start_ms: 1130,
+      end_ms: 1150,
     });
-    frame(840);
+    frame(1160);
     peer.sendTyped('{}', 'switch', 'Switch to typing.');
-    frame(860);
+    frame(1180);
     provider({
       type: 'session.input_transcript.delta',
       delta: ' more words from the same breath',
-      start_ms: 850,
-      end_ms: 890,
+      start_ms: 1170,
+      end_ms: 1210,
     });
     expect(transcript.visibleMessages()).toEqual([
       { role: 'user', text: 'Switch to typing.' },
     ]);
     microphone.level = 0;
-    for (let at = 900; at <= 1040; at += 20) frame(at);
+    for (let at = 1220; at <= 1360; at += 20) frame(at);
     microphone.level = 0.3;
-    frame(1060);
+    frame(1380);
     provider({
       type: 'session.input_transcript.delta',
       delta: 'A fresh spoken question.',
-      start_ms: 1060,
-      end_ms: 1120,
+      start_ms: 1380,
+      end_ms: 1440,
     });
     expect(transcript.visibleMessages()).toEqual([
       { role: 'user', text: 'A fresh spoken question.' },
     ]);
     expect(onSpokenQuestion).toHaveBeenCalledTimes(2);
     output.level = 0.4;
-    frame(1080);
+    frame(1400);
     expect(onAudibleReply).toHaveBeenCalledTimes(2);
+
+    microphone.level = 0;
+    for (let at = 1420; at <= 1960; at += 20) frame(at);
+    expect(peer.audibleNow).toBe(true);
+    provider({
+      type: 'session.input_transcript.delta',
+      delta: 'Wait, one more thing?',
+      start_ms: 1950,
+      end_ms: 1960,
+    });
+    expect(peer.audibleNow).toBe(false);
+    expect(onSpokenQuestion).toHaveBeenCalledTimes(3);
+    const replacedTranscript = new GptTranscript(jest.fn(), jest.fn());
+    replacement = new GptPeer(replacedTranscript, jest.fn(), jest.fn());
+    await replacement.copyMicrophone(peer);
+    // The learner starts speaking after the clone was created.
+    microphone.level = 0.3;
+    clone.level = 0.3;
+    frame(1980);
+    peer.holdForValidation();
+    peer.close();
+    expect(microphone.stop).toHaveBeenCalledTimes(1);
+
+    provider({ type: 'session.started' });
+    replacement.registerTyped('replacement', 'A long typed question.');
+    replacement.activate();
+    expect(replaceTrack).toHaveBeenLastCalledWith(clone);
+    expect(clone.enabled).toBe(true);
+    provider({
+      type: 'session.input_transcript.delta',
+      delta: 'Leftover speech.',
+      start_ms: 0,
+      end_ms: 20,
+    });
+    expect(replacedTranscript.visibleMessages()).toEqual([
+      { role: 'user', text: 'A long typed question.' },
+    ]);
+    clone.level = 0;
+    for (let at = 2000; at <= 2140; at += 20) frame(at);
+    clone.level = 0.3;
+    frame(2160);
+    provider({
+      type: 'session.input_transcript.delta',
+      delta: 'A new question after the pause.',
+      start_ms: 180,
+      end_ms: 240,
+    });
+    expect(replacedTranscript.visibleMessages()).toEqual([
+      { role: 'user', text: 'A new question after the pause.' },
+    ]);
+    replacement.holdForValidation();
+    expect(replacement.hasMicrophone).toBe(true);
+    replacement.pause();
+    expect(replacement.hasMicrophone).toBe(false);
+    expect(clone.stop).toHaveBeenCalledTimes(1);
   } finally {
+    replacement?.close();
     peer.close();
     clock.mockRestore();
     decoder.mockRestore();

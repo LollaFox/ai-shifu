@@ -3,9 +3,11 @@ import { GptTranscript } from './gpt-transcript';
 const conversation = () => {
   const visible = new Map();
   const save = jest.fn();
+  const onReportLimit = jest.fn();
   const replay = new GptTranscript(
     message => visible.set(message.messageId, message),
     save,
+    onReportLimit,
   );
   const caption = (
     role: 'input' | 'output',
@@ -40,7 +42,7 @@ const conversation = () => {
       replay.observeTeacher(at, incoming, audible, 20);
     }
   };
-  return { replay, caption, sample, save, visible };
+  return { replay, caption, sample, save, visible, onReportLimit };
 };
 
 it.each([
@@ -218,4 +220,122 @@ it('resumes at the first storage index when only background noise preceded pause
   expect(save).toHaveBeenCalledWith(
     expect.objectContaining({ turnIndex: 1, userTranscript: 'Question' }),
   );
+});
+
+it('realigns the first unpublished caption of a later reply after transport lag grows', () => {
+  const { replay, caption, sample, visible } = conversation();
+  replay.typed('First question.', 0);
+  caption('output', 'First reply.', 100, 250, 100);
+  sample(100, 300, undefined, true);
+  sample(320, 1060, undefined, false);
+  replay.typed('Second question.', 1080);
+  caption('output', 'Second reply.', 1200, 1400, 1280);
+  sample(1580, 1800, undefined, true);
+  expect([...visible.values()].map(({ text }) => text)).toEqual([
+    'First question.',
+    'First reply.',
+    'Second question.',
+    'Second reply.',
+  ]);
+});
+
+it.each([true, false])(
+  'keeps a late first teacher caption below the newer visible learner message (interrupted=%s)',
+  interrupted => {
+    const { replay, caption, sample, save, visible } = conversation();
+    sample(0, 280, true, false);
+    caption('input', 'First question?', 0, 280, 300);
+    sample(300, 780, false, false);
+    sample(800, 1080, false, true);
+    expect(replay.observeLearner(1100, true)).toBe(true);
+    if (interrupted) replay.interrupt();
+    caption('input', 'Second question?', 1100, 1120, 1120);
+    caption('output', 'Late teacher caption.', 810, 940, 1150);
+    sample(1160, 1300, true, true, !interrupted);
+    replay.flush();
+
+    expect(
+      [...visible.values()].map(({ turnIndex, text }) => [turnIndex, text]),
+    ).toEqual([
+      [1, 'First question?'],
+      [2, 'Second question?'],
+      ...(interrupted ? [] : [[2, 'Late teacher caption.']]),
+    ]);
+    expect(
+      save.mock.calls.map(([commit]) =>
+        commit.replies.map(({ text }: { text: string }) => text),
+      ),
+    ).toEqual([[], interrupted ? [] : ['Late teacher caption.']]);
+  },
+);
+
+it('retains both visible replies when another caption would overflow the aggregate save', () => {
+  const { replay, caption, sample, save, visible, onReportLimit } =
+    conversation();
+  replay.typed('Please explain.', 0);
+  const firstReply = '海'.repeat(10_000);
+  const secondReply = '山'.repeat(10_000);
+  caption('output', firstReply, 100, 250, 90);
+  sample(100, 300, undefined, true);
+  sample(320, 1080, undefined, false);
+  caption('output', secondReply, 1140, 1300, 1130);
+  sample(1140, 1320, undefined, true);
+  expect([...visible.values()].map(({ text }) => text)).toEqual([
+    'Please explain.',
+    firstReply,
+    secondReply,
+  ]);
+
+  caption('output', '界'.repeat(500), 1320, 1500, 1320);
+  sample(1340, 1520, undefined, true);
+  caption('output', 'Late caption.', 1500, 1520, 1500);
+  sample(1540, 1600, undefined, true);
+  expect(onReportLimit).toHaveBeenCalledTimes(1);
+  replay.flush();
+
+  expect([...visible.values()].map(({ text }) => text)).toEqual([
+    'Please explain.',
+    firstReply,
+    secondReply,
+  ]);
+  expect(save.mock.calls).toHaveLength(1);
+  expect(save.mock.lastCall?.[0].replies).toEqual([
+    { messageId: expect.any(String), text: firstReply },
+    { messageId: expect.any(String), text: secondReply },
+  ]);
+});
+
+it('preflights the remaining storage slot without consuming an empty microphone reservation', () => {
+  const { replay, save, visible } = conversation();
+  for (let index = 1; index < 200; index++) {
+    replay.typed(`Question ${index}`, index * 1000);
+  }
+  replay.observeLearner(200_000, true);
+  expect(replay.canSubmitTyped('Last question.')).toBe(true);
+  replay.typed('Last question.', 200_100);
+  expect(replay.canSubmitTyped('Keep this draft.')).toBe(false);
+  replay.flush();
+
+  expect(visible.size).toBe(200);
+  expect(save).toHaveBeenCalledTimes(200);
+  expect(save.mock.lastCall?.[0]).toMatchObject({
+    turnIndex: 200,
+    userTranscript: 'Last question.',
+  });
+});
+
+it('rejects a late caption from retired playback even without a previous caption offset', () => {
+  const { replay, caption, sample, visible } = conversation();
+  replay.typed('First question.', 0);
+  sample(100, 300, undefined, true);
+  sample(320, 580, undefined, false);
+  replay.typed('Second question.', 600);
+  caption('output', 'Retired caption.', 100, 160, 680);
+  caption('output', 'Current caption.', 825, 1000, 860);
+  sample(850, 1090, undefined, true);
+  expect([...visible.values()].map(({ text }) => text)).toEqual([
+    'First question.',
+    'Second question.',
+    'Current caption.',
+  ]);
 });

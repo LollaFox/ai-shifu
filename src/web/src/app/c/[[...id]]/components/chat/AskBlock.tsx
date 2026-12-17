@@ -337,7 +337,13 @@ export default function AskBlock({
           submissionMethod,
         );
         if (sent) {
-          setInputValue(current => (current === inputValue ? '' : current));
+          setInputValue(current => {
+            const sameDraft =
+              liveVoice.liveProvider === 'openai'
+                ? current === inputValue
+                : current.trim() === question;
+            return sameDraft ? '' : current;
+          });
           dismissAskInputFocus();
         }
       } finally {

@@ -49,19 +49,44 @@ const controlFailure = (result: LiveFollowUpOperationResult) =>
 // A lost SDP answer cannot be replayed. Release only the binding for
 // this exact offer. The server still enforces its outstanding credential cap.
 async function retireLostOffer(
-  status: LiveFollowUpOperationResult,
-  requestBid: string,
+  request: PendingRequest,
+  status?: LiveFollowUpOperationResult,
 ) {
-  if (
-    status.request_bid === requestBid &&
-    status.operation_status === 'issued' &&
-    status.ownership_current &&
-    status.admission_revision &&
-    status.session_bid
-  )
-    await endLiveFollowUpSession(status.session_bid, 'connection_error').catch(
-      () => {},
-    );
+  const { shifuBid, outlineBid, target, requestBid } = request;
+  // Provisioning can still be in progress after a transport failure. Follow
+  // just this offer for the bounded server admission window, even after End.
+  // No SDP, provider credentials or learner content are sent in these probes.
+  const deadline = performance.now() + 15_000;
+  for (let probe = 0; probe <= 30; probe++) {
+    if (!status) {
+      status = await getLiveFollowUpOperationStatus(
+        shifuBid,
+        outlineBid,
+        requestBid,
+        target,
+      ).catch(() => undefined);
+    }
+    if (status?.error_code === 'admission_unavailable') status = undefined;
+    if (status && status.request_bid !== requestBid) return;
+    if (status?.operation_status === 'issued') {
+      if (
+        !status.ownership_current ||
+        !status.admission_revision ||
+        !status.session_bid
+      )
+        return;
+      try {
+        await endLiveFollowUpSession(status.session_bid, 'connection_error');
+        return;
+      } catch {
+        // Confirm the same owner again before retrying a lost End.
+      }
+    } else if (status && status.operation_status !== 'pending') return;
+    if (performance.now() >= deadline || probe === 30) return;
+    const delay = Math.min(500, Math.max(100, status?.retry_after_ms ?? 500));
+    await new Promise(resolve => setTimeout(resolve, delay));
+    status = undefined;
+  }
 }
 
 /** Keeps only request identity across media teardown, never tokens or content. */
@@ -270,13 +295,14 @@ export class LiveFollowUpSessionAdmission {
         Date.now() + this.clockOffsetMs,
       );
       const issuedAfter = performance.now();
-      this.lastRequest = {
+      const request = {
         shifuBid,
         outlineBid,
         requestBid,
         target,
         startedAt: issuedAfter,
       };
+      this.lastRequest = request;
       const result = await createLiveFollowUpSession(shifuBid, outlineBid, {
         ...target,
         ...(payload.webrtc_offer && { webrtc_offer: payload.webrtc_offer }),
@@ -296,23 +322,22 @@ export class LiveFollowUpSessionAdmission {
           // Legacy capacity rejection is known to happen before token minting.
           // Keep the previous owner; an unknown transport failure is different.
           this.lastRequest = previous;
+        } else if (payload.webrtc_offer) {
+          await retireLostOffer(request);
         } else if (
-          payload.webrtc_offer ||
-          (owner.rotation_enabled &&
-            serial === this.serial &&
-            isCurrent() &&
-            performance.now() < deadline)
+          owner.rotation_enabled &&
+          serial === this.serial &&
+          isCurrent() &&
+          performance.now() < deadline
         ) {
           // A lost response may already have disclosed a credential. Inspect
           // metadata only; never repeat minting or cache/recover bearer tokens.
-          const status = await getLiveFollowUpOperationStatus(
+          await getLiveFollowUpOperationStatus(
             shifuBid,
             outlineBid,
             requestBid,
             target,
           ).catch(() => undefined);
-          if (payload.webrtc_offer && status)
-            await retireLostOffer(status, requestBid);
         }
         throw error;
       });
@@ -344,6 +369,7 @@ export class LiveFollowUpSessionAdmission {
       }
       assertCurrent();
       if (!result || result.request_bid !== requestBid) {
+        if (payload.webrtc_offer) await retireLostOffer(request);
         throw new LiveFollowUpControlError('response_lost');
       }
       if (result.operation_status === 'rejected') {
@@ -360,7 +386,7 @@ export class LiveFollowUpSessionAdmission {
         }
         throw controlFailure(result);
       }
-      if (payload.webrtc_offer) await retireLostOffer(result, requestBid);
+      if (payload.webrtc_offer) await retireLostOffer(request, result);
       throw new LiveFollowUpControlError(
         result.operation_status === 'pending' ? 'pending' : 'response_lost',
         result.retry_after_ms,

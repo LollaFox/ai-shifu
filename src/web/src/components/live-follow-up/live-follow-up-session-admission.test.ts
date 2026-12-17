@@ -96,6 +96,10 @@ describe('Live follow-up controlled admission', () => {
           rotation_enabled: false,
         }),
       );
+      if (state === 'pending')
+        status.mockImplementationOnce(async () =>
+          statusResult({ operation_status: 'failed' }),
+        );
       await expect(
         admission.create(
           'course',
@@ -110,6 +114,45 @@ describe('Live follow-up controlled admission', () => {
       );
     },
   );
+
+  it('retrieves a pending lost offer until it can retire the exact issued revision and start fresh', async () => {
+    const end = jest.mocked(endLiveFollowUpSession).mockResolvedValue({});
+    create.mockRejectedValueOnce(new TypeError('connection lost'));
+    status
+      .mockImplementationOnce(async () =>
+        statusResult({ operation_status: 'pending', retry_after_ms: 10 }),
+      )
+      .mockImplementationOnce(async () =>
+        statusResult({ operation_status: 'issued' }),
+      );
+    await expect(
+      admission.create(
+        'course',
+        'lesson',
+        { ...target, webrtc_offer: 'sdp' },
+        current,
+      ),
+    ).rejects.toThrow('connection lost');
+    expect(end).toHaveBeenCalledWith('session-1', 'connection_error');
+    expect(create).toHaveBeenCalledTimes(1);
+    create.mockImplementationOnce(async (_, __, body) => ({
+      session_bid: 'new',
+      webrtc_answer: 'answer',
+      request_bid: body.request_bid,
+      heartbeat_interval_ms: 3000,
+      expires_at: '',
+      expires_in_ms: 15000,
+    }));
+    await expect(
+      admission.create(
+        'course',
+        'lesson',
+        { ...target, webrtc_offer: 'new-sdp', initial_question: 'retained' },
+        current,
+      ),
+    ).resolves.toMatchObject({ session_bid: 'new' });
+    expect(create).toHaveBeenCalledTimes(2);
+  });
 
   it('admits fresh typed GPT starts after End without a credential lookup or retaining the draft', async () => {
     const payload = {

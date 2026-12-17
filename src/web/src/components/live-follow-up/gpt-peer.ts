@@ -1,4 +1,4 @@
-import { GptTranscript } from './gpt-transcript';
+import { GptTranscript, QuietSignal } from './gpt-transcript';
 
 function meter(context: AudioContext, stream: MediaStream, windowSize = 1024) {
   const source = context.createMediaStreamSource(stream);
@@ -28,7 +28,10 @@ type PeerCallbacks = {
 
 const OUTPUT_THRESHOLD = 0.004;
 const DRAIN_QUIET_MS = 220;
-const MAX_SAMPLE_GAP_MS = 120;
+const FRESH_ONSET_QUIET_MS = 65;
+const MIC_RELEASE_QUIET_MS = 120;
+const CAPTION_ONSET_SLACK_MS = 25;
+const FRESH_INPUT_CAPTION_MS = 160;
 
 /** One offer, one media connection, one server clock. Never replays media. */
 export class GptPeer {
@@ -39,6 +42,8 @@ export class GptPeer {
   private readonly channel = this.rtc.createDataChannel('oai-events');
   private sender?: RTCRtpSender;
   private mic?: MediaStreamTrack;
+  private copiedMicrophoneFrom?: GptPeer;
+  private closedWhileSpeaking = false;
   private microphoneGeneration = 0;
   private learner?: ReturnType<typeof meter>;
   private teacher?: ReturnType<typeof meter>;
@@ -49,6 +54,7 @@ export class GptPeer {
   private activated = false;
   private paused = false;
   private heldMicEnabled?: boolean;
+  private heldAt?: number;
   private closed = false;
   private failedOnce = false;
 
@@ -56,17 +62,17 @@ export class GptPeer {
   private blocked = false;
   private blockedByLearner = false;
   private heldLearner = false;
-  private heldLearnerQuietSince?: number;
-  private drainedSince?: number;
-  private previousSample?: number;
+  private readonly learnerQuiet = new QuietSignal();
+  private readonly outputQuiet = new QuietSignal();
+  private blockedThrough = -Infinity;
   private lastIncoming = -Infinity;
   private level = 0;
   private audible = false;
+  private audibleSince = Infinity;
   private pendingReply?: string;
-  private latestTyped?: string;
   private readonly typed = new Map<
     string,
-    'pending' | 'accepted' | 'rejected'
+    'startup' | 'pending' | 'accepted' | 'rejected'
   >();
 
   constructor(
@@ -109,10 +115,7 @@ export class GptPeer {
       if (event.type === 'error') {
         const requestId = event.error?.client_event_id;
         if (typeof requestId !== 'string') return this.failed();
-        if (
-          requestId === this.latestTyped &&
-          this.typed.get(requestId) === 'pending'
-        ) {
+        if (this.typed.get(requestId) === 'pending') {
           this.typed.set(requestId, 'rejected');
           if (this.pendingReply === requestId) this.pendingReply = undefined;
           this.callbacks.onTypedError?.(requestId);
@@ -138,7 +141,20 @@ export class GptPeer {
         (this.heldLearner && event.type === 'session.input_transcript.delta')
       )
         return;
-      if (this.transcript.caption(event, this.elapsed())) this.spokenQuestion();
+      const local = this.elapsed();
+      const startsAt = this.transcript.caption(event, local);
+      if (startsAt === undefined) return;
+      // A caption can precede the local microphone meter. It only interrupts
+      // when its interval belongs to an onset during the current playback.
+      if (
+        this.audible &&
+        startsAt >= this.audibleSince - CAPTION_ONSET_SLACK_MS &&
+        local - event.end_ms <= FRESH_INPUT_CAPTION_MS &&
+        startsAt <= local + CAPTION_ONSET_SLACK_MS
+      ) {
+        this.silence(true, local);
+      }
+      this.spokenQuestion();
     };
   }
 
@@ -175,12 +191,15 @@ export class GptPeer {
     this.callbacks.onSpokenQuestion?.();
   }
 
-  private silence(blockedByLearner: boolean) {
+  private silence(blockedByLearner: boolean, at: number) {
     this.speaker.gain.value = 0;
     this.blocked = true;
     this.blockedByLearner = blockedByLearner;
     this.audible = false;
-    this.drainedSince = undefined;
+    this.blockedThrough = Math.max(
+      this.blockedThrough,
+      this.transcript.queuedOutputThrough(at),
+    );
     this.transcript.interrupt();
   }
 
@@ -208,56 +227,52 @@ export class GptPeer {
       output === undefined ? undefined : output > OUTPUT_THRESHOLD;
     if (incoming) this.lastIncoming = local;
     const wasAudible = this.audible;
-    if (this.heldLearner) {
-      if (
-        speaking !== false ||
-        this.previousSample === undefined ||
-        local - this.previousSample > MAX_SAMPLE_GAP_MS
-      ) {
-        this.heldLearnerQuietSince = undefined;
-      } else {
-        this.heldLearnerQuietSince ??= local;
-        if (local - this.heldLearnerQuietSince >= MAX_SAMPLE_GAP_MS) {
-          this.heldLearner = false;
-          this.transcript.discardLearnerBefore(this.heldLearnerQuietSince);
-        }
-      }
+    this.learnerQuiet.observe(local, speaking);
+    if (
+      this.heldLearner &&
+      this.learnerQuiet.duration(local) >= MIC_RELEASE_QUIET_MS
+    ) {
+      this.heldLearner = false;
+      this.transcript.discardLearnerBefore(this.learnerQuiet.quietSince!);
     }
     const newQuestion = this.transcript.observeLearner(
       local,
       this.heldLearner ? undefined : speaking,
     );
     if (newQuestion) {
-      if (wasAudible || incoming) this.silence(true);
+      if (wasAudible || incoming) this.silence(true, local);
       this.spokenQuestion();
     }
-    if (this.blocked) {
-      if (incoming !== false) this.drainedSince = undefined;
-      else if (
-        this.drainedSince === undefined ||
-        this.previousSample === undefined ||
-        local - this.previousSample > MAX_SAMPLE_GAP_MS
-      ) {
-        this.drainedSince = local;
-      }
-      if (
-        this.drainedSince !== undefined &&
-        local - this.drainedSince >= DRAIN_QUIET_MS &&
-        (!this.blockedByLearner || speaking !== true)
-      ) {
-        this.blocked = false;
-        this.transcript.interruptedAudioDrained(local);
-      }
+
+    // A decoded gap plus the queued old caption coverage bounds the audio
+    // that can belong to an interrupted answer. A clear new onset can resume
+    // faster than the idle drain timeout. RTP supplies no response ID, so an
+    // onset outside that coverage can still be ambiguous.
+    const quietBefore = this.outputQuiet.duration(local);
+    this.outputQuiet.observe(local, incoming);
+    const teacherWindow = this.teacher?.windowMs ?? 0;
+    const freshOnset = incoming === true && quietBefore >= FRESH_ONSET_QUIET_MS;
+    if (
+      this.blocked &&
+      (!this.blockedByLearner || speaking !== true) &&
+      ((freshOnset && local - teacherWindow / 2 >= this.blockedThrough) ||
+        (local >= this.blockedThrough &&
+          this.outputQuiet.duration(local) >= DRAIN_QUIET_MS))
+    ) {
+      this.blocked = false;
+      this.blockedThrough = -Infinity;
+      this.transcript.interruptedAudioDrained(local);
     }
-    this.previousSample = local;
     const plays = !this.blocked && this.transcript.hasStudent;
     this.speaker.gain.value = plays ? 1 : 0;
     this.audible = plays && incoming === true;
+    if (this.audible && !wasAudible)
+      this.audibleSince = local - teacherWindow / 2;
     this.transcript.observeTeacher(
       local,
       incoming,
       this.audible,
-      this.teacher?.windowMs ?? 0,
+      teacherWindow,
     );
 
     // A receipt describes context injection. Only a fresh audible onset
@@ -341,6 +356,7 @@ export class GptPeer {
       new MediaStream([track]),
       this.microphoneGeneration,
     );
+    this.copiedMicrophoneFrom = source;
   }
 
   async offer() {
@@ -375,6 +391,8 @@ export class GptPeer {
   holdForValidation() {
     if (this.closed || this.paused) return;
     this.paused = true;
+    this.heldAt = this.elapsed();
+    this.outputQuiet.observe(this.heldAt, undefined);
     this.heldMicEnabled = this.mic?.enabled;
     if (this.mic) this.mic.enabled = false;
     cancelAnimationFrame(this.frame);
@@ -387,8 +405,24 @@ export class GptPeer {
   activate(micEnabled = true) {
     if (this.closed) return;
     this.paused = false;
+    if (this.heldAt !== undefined) {
+      const at = this.elapsed();
+      this.transcript.observeTeacher(at, undefined, false, 0);
+      this.transcript.observeLearner(at, undefined);
+    }
+    this.heldAt = undefined;
     this.heldMicEnabled = undefined;
     if (this.mic) this.mic.enabled = micEnabled;
+    const predecessor = this.copiedMicrophoneFrom;
+    this.copiedMicrophoneFrom = undefined;
+    if (predecessor) {
+      // The clone may be handed over mid-sentence. Continuing that breath
+      // after a startup question is subject to the same hold as a typed Send.
+      this.heldLearner =
+        predecessor.speaking ||
+        predecessor.heldLearner ||
+        predecessor.closedWhileSpeaking;
+    }
     if (this.activated) return;
     this.activated = true;
     this.sample();
@@ -405,8 +439,7 @@ export class GptPeer {
     if (this.typed.has(requestId)) return;
     if (this.closed || this.startedAt === undefined)
       throw new Error('Peer unavailable');
-    this.typed.set(requestId, 'pending');
-    this.latestTyped = requestId;
+    this.typed.set(requestId, 'startup');
     this.pendingReply = requestId;
     this.transcript.typed(question, this.elapsed());
   }
@@ -426,16 +459,19 @@ export class GptPeer {
     // until the data channel has accepted it.
     this.channel.send(wire);
     const interrupted = this.audible;
+    const local = this.elapsed();
     if (
       interrupted ||
-      this.elapsed() - this.lastIncoming <= DRAIN_QUIET_MS ||
-      this.blocked
+      local - this.lastIncoming <= DRAIN_QUIET_MS ||
+      this.blocked ||
+      this.transcript.queuedOutputThrough(local) > local
     ) {
-      this.silence(false);
+      this.silence(false, local);
     }
     this.heldLearner = this.speaking;
-    this.heldLearnerQuietSince = undefined;
+    this.learnerQuiet.observe(local, undefined);
     this.registerTyped(requestId, question);
+    this.typed.set(requestId, 'pending');
     return interrupted;
   }
 
@@ -452,6 +488,7 @@ export class GptPeer {
     const mic = this.mic;
     this.mic = undefined;
     this.microphoneGeneration++;
+    this.copiedMicrophoneFrom = undefined;
     if (mic) {
       mic.onended = null;
       mic.stop();
@@ -460,24 +497,37 @@ export class GptPeer {
     this.learner = undefined;
     this.speaking = false;
     this.heldLearner = false;
-    this.heldLearnerQuietSince = undefined;
+    this.learnerQuiet.observe(this.elapsed(), undefined);
   }
 
   pause() {
-    if (this.paused || this.closed) return;
+    if (this.closed) return;
+    if (this.paused && this.heldAt === undefined) {
+      // Explicit resume may have requested permission before getting hidden
+      // again. Invalidate that capture even though playback is already paused.
+      this.releaseMicrophone();
+      return;
+    }
+    const at = this.elapsed();
+    const queuedThrough = this.transcript.queuedOutputThrough(at);
     this.paused = true;
     this.blocked =
       this.blocked ||
       this.audible ||
-      this.elapsed() - this.lastIncoming <= DRAIN_QUIET_MS;
+      queuedThrough > at ||
+      (this.heldAt ?? at) - this.lastIncoming <= DRAIN_QUIET_MS;
+    this.blockedThrough = Math.max(this.blockedThrough, queuedThrough);
     this.blockedByLearner = false;
-    this.drainedSince = undefined;
+    this.outputQuiet.observe(at, undefined);
+    this.heldAt = undefined;
+    this.heldMicEnabled = undefined;
     this.release();
-    this.transcript.flush(this.elapsed());
+    this.transcript.flush(at);
   }
 
   close({ flush = true } = {}) {
     if (this.closed) return;
+    this.closedWhileSpeaking = this.speaking || this.heldLearner;
     this.closed = true;
     this.finishGathering?.();
     this.release();

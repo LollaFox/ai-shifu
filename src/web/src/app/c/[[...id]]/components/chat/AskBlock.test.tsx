@@ -591,6 +591,33 @@ describe('AskBlock', () => {
     },
   );
 
+  it.each(['google', 'openai'] as const)(
+    'shows the localized length error before %s delivery and preserves the draft',
+    provider => {
+      const liveVoice = mockLiveVoiceController({ liveProvider: provider });
+      render(
+        <AskBlock
+          shifu_bid='course-1'
+          outline_bid='lesson-1'
+          element_bid='element-1'
+          isExpanded
+          followUpMode='live_voice'
+          liveVoice={liveVoice}
+        />,
+      );
+      const input = screen.getByRole('textbox');
+      const oversized = '  ' + '🙂'.repeat(4000) + 'a  ';
+      fireEvent.change(input, { target: { value: oversized } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({ title: 'module.chat.liveVoiceTextTooLong' }),
+      );
+      expect(input).toHaveValue(oversized);
+      expect(liveVoice.sendText).not.toHaveBeenCalled();
+      expect(liveVoice.startMicrophone).not.toHaveBeenCalled();
+    },
+  );
+
   it('keeps GPT audio active while editing and preserves the next draft during Send', async () => {
     let complete!: (sent: boolean) => void;
     const liveVoice = mockLiveVoiceController({

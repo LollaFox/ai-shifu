@@ -33,6 +33,7 @@ from .live_follow_up_capacity import (
     default_live_follow_up_worker_id,
 )
 from .live_follow_up_config import LIVE_FOLLOW_UP_SESSION_MS
+from .live_transport import LiveAdmissionMode
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -595,7 +596,7 @@ def begin_admission(
     session_bid: str,
     rotation_enabled: bool,
     legacy: bool = False,
-    gpt: bool = False,
+    admission_mode: LiveAdmissionMode = LiveAdmissionMode.BROWSER_CREDENTIAL,
     register_on_connect: bool = False,
     worker_id: str | None = None,
 ) -> AdmissionResult:
@@ -612,7 +613,7 @@ def begin_admission(
         session_bid=session_bid,
         rotation_enabled=rotation_enabled,
         legacy=legacy,
-        gpt=gpt,
+        gpt=admission_mode is LiveAdmissionMode.SERVER_SESSION,
         register_on_connect=register_on_connect,
         request_time_ms=request_timestamp_ms(request.request_bid),
         replace_session_bid=request.replace_session_bid,

@@ -19,6 +19,7 @@ from flask import Flask
 from flaskr import dao
 from flaskr.service.learn import live_follow_up_admission as admission
 from flaskr.service.learn import live_follow_up_capacity as capacity
+from flaskr.service.learn.live_transport import LiveAdmissionMode
 from redis import Redis
 from redis.exceptions import ConnectionError as RedisConnectionError
 
@@ -1562,7 +1563,7 @@ def test_gpt_fresh_start_after_end_keeps_old_risk_but_releases_student(
         first_request,
         session_bid="first",
         rotation_enabled=False,
-        gpt=True,
+        admission_mode=LiveAdmissionMode.SERVER_SESSION,
     )
     _complete(ready_app, first_request, first)
     other_device = _request(client, origin="https://second.example")
@@ -1573,7 +1574,7 @@ def test_gpt_fresh_start_after_end_keeps_old_risk_but_releases_student(
             other_device,
             session_bid="second",
             rotation_enabled=False,
-            gpt=True,
+            admission_mode=LiveAdmissionMode.SERVER_SESSION,
         ).data["error_code"]
         == "ownership_conflict"
     )
@@ -1593,7 +1594,7 @@ def test_gpt_fresh_start_after_end_keeps_old_risk_but_releases_student(
         other_device,
         session_bid="second",
         rotation_enabled=False,
-        gpt=True,
+        admission_mode=LiveAdmissionMode.SERVER_SESSION,
     )
     _complete(app, other_device, second)
     _retire(app, first_request, first)
@@ -1640,7 +1641,7 @@ def test_gpt_replacements_charge_once_at_registration_and_age_individually(
             session_bid=uuid.uuid4().hex,
             rotation_enabled=False,
             register_on_connect=target.gpt_replace,
-            gpt=True,
+            admission_mode=LiveAdmissionMode.SERVER_SESSION,
             worker_id="gpt-worker",
         )
 
@@ -1728,7 +1729,11 @@ def test_gpt_and_gemini_cannot_take_over_each_others_current_owner(
             first,
             session_bid=first_provider,
             rotation_enabled=True,
-            gpt=first_provider == "openai",
+            admission_mode=(
+                LiveAdmissionMode.SERVER_SESSION
+                if first_provider == "openai"
+                else LiveAdmissionMode.BROWSER_CREDENTIAL
+            ),
         )
         _complete(app, first, owner)
         takeover = _request(
@@ -1742,7 +1747,11 @@ def test_gpt_and_gemini_cannot_take_over_each_others_current_owner(
             takeover,
             session_bid=f"{first_provider}-other",
             rotation_enabled=True,
-            gpt=first_provider != "openai",
+            admission_mode=(
+                LiveAdmissionMode.SERVER_SESSION
+                if first_provider == "google"
+                else LiveAdmissionMode.BROWSER_CREDENTIAL
+            ),
         )
         assert denied.data["error_code"] == "ownership_conflict"
         replacement = _successor(
@@ -1753,7 +1762,11 @@ def test_gpt_and_gemini_cannot_take_over_each_others_current_owner(
             replacement,
             session_bid=f"{first_provider}-replacement",
             rotation_enabled=True,
-            gpt=first_provider == "google",
+            admission_mode=(
+                LiveAdmissionMode.SERVER_SESSION
+                if first_provider == "google"
+                else LiveAdmissionMode.BROWSER_CREDENTIAL
+            ),
         )
         assert denied_replacement.data["error_code"] == "ownership_conflict"
         assert admission.current_admission(
@@ -1778,7 +1791,7 @@ def test_failed_gpt_handover_and_unregistered_connection_leave_restart_allowance
             target,
             session_bid=uuid.uuid4().hex,
             rotation_enabled=True,
-            gpt=True,
+            admission_mode=LiveAdmissionMode.SERVER_SESSION,
             register_on_connect=target.gpt_replace,
         )
 

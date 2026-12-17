@@ -68,8 +68,7 @@ type Attempt = {
   readyAt?: number;
   reason?: 'user_start' | 'takeover';
   deadline: number;
-  authorizedUntil?: number;
-  handoverGuard?: ReturnType<typeof setTimeout>;
+  resuming?: symbol;
   cancelled?: boolean;
   timer?: ReturnType<typeof setTimeout>;
   paused: boolean;
@@ -87,42 +86,49 @@ type Attempt = {
     Pick<StartTarget, 'surface'>;
 };
 
-function reportAttempt(a: Attempt, reason: 'user_start' | 'takeover') {
-  if (a.reason) return;
-  a.reason = reason;
-  a.track(
+function cancelCandidate(candidate: Attempt, cancelled: boolean) {
+  candidate.cancelled = cancelled;
+  candidate.peer?.close({ flush: false });
+  candidate.settle(false);
+  clearTimeout(candidate.timer);
+}
+
+function reportAttempt(attempt: Attempt, reason: 'user_start' | 'takeover') {
+  if (attempt.reason) return;
+  attempt.reason = reason;
+  attempt.track(
     analytics.LIVE_VOICE_FOLLOW_UP_ATTEMPT_EVENT,
-    analytics.buildLiveVoiceFollowUpAttemptAnalytics(a.base, reason),
+    analytics.buildLiveVoiceFollowUpAttemptAnalytics(attempt.base, reason),
   );
 }
 
-function result(
-  a: Attempt,
+function reportConnectionResult(
+  attempt: Attempt,
   outcome: analytics.LiveVoiceFollowUpOutcome,
   errorCode: ErrorCode,
 ) {
-  reportAttempt(a, 'user_start');
-  a.track(
+  reportAttempt(attempt, 'user_start');
+  attempt.track(
     analytics.LIVE_VOICE_FOLLOW_UP_RESULT_EVENT,
     analytics.buildLiveVoiceFollowUpResultAnalytics({
-      ...a.base,
+      ...attempt.base,
       outcome,
       errorCode,
-      connectionReason: a.reason!,
+      connectionReason: attempt.reason!,
     }),
   );
-  if (a.pending) microphoneResult(a, outcome, errorCode);
+  if (attempt.pending) microphoneResult(attempt, outcome, errorCode);
 }
 
 function microphoneResult(
-  a: Attempt,
+  attempt: Attempt,
   outcome: analytics.LiveVoiceFollowUpOutcome,
   errorCode: ErrorCode,
 ) {
-  a.track(
+  attempt.track(
     analytics.LIVE_VOICE_FOLLOW_UP_MICROPHONE_RESULT_EVENT,
     analytics.buildLiveVoiceFollowUpMicrophoneAnalytics({
-      ...a.base,
+      ...attempt.base,
       outcome,
       errorCode,
       enabled: true,
@@ -130,27 +136,41 @@ function microphoneResult(
   );
 }
 
-function outcomeEvent(a: Attempt, name: string, outcome: string) {
-  a.track(name, {
-    ...analytics.buildLiveVoiceFollowUpAttemptAnalytics(a.base),
+type GptOutcomes = {
+  [analytics.LIVE_TEXT_DELIVERY]: 'accepted' | 'rejected';
+  [analytics.LIVE_TEXT_REPLY]: 'cancelled' | 'rejected' | 'audible' | 'timeout';
+  [analytics.LIVE_RESTART_RESULT]:
+    | 'success'
+    | 'cancelled'
+    | 'refused'
+    | 'failed';
+};
+
+function outcomeEvent<Event extends keyof GptOutcomes>(
+  attempt: Attempt,
+  name: Event,
+  outcome: GptOutcomes[Event],
+) {
+  attempt.track(name, {
+    ...analytics.buildLiveVoiceFollowUpAttemptAnalytics(attempt.base),
     outcome,
   });
 }
 
 function settleReply(
-  a: Attempt,
-  outcome: 'cancelled' | 'rejected' | 'audible' | 'timeout',
-  id = a.waiting?.id,
+  attempt: Attempt,
+  outcome: GptOutcomes[typeof analytics.LIVE_TEXT_REPLY],
+  id = attempt.waiting?.id,
 ) {
-  if (!a.waiting || a.waiting.id !== id) return false;
-  clearTimeout(a.waiting.timer);
-  a.waiting = undefined;
-  outcomeEvent(a, analytics.LIVE_TEXT_REPLY, outcome);
+  if (!attempt.waiting || attempt.waiting.id !== id) return false;
+  clearTimeout(attempt.waiting.timer);
+  attempt.waiting = undefined;
+  outcomeEvent(attempt, analytics.LIVE_TEXT_REPLY, outcome);
   return true;
 }
 
-function enqueue(a: Attempt, turns: LiveTurnCommit[]) {
-  if (turns.length) a.writer?.enqueue(turns);
+function enqueue(attempt: Attempt, turns: LiveTurnCommit[]) {
+  if (turns.length) attempt.writer?.enqueue(turns);
 }
 
 export function useGptVoice(
@@ -177,81 +197,89 @@ export function useGptVoice(
     view.state !== 'ended',
   );
 
-  const retire = useCallback((a: Attempt, end: string, unload = false) => {
-    clearTimeout(a.timer);
-    clearTimeout(a.handoverGuard);
-    a.settle(false);
-    settleReply(a, 'cancelled');
-    a.ownership?.stop();
-    a.peer?.close();
-    if (a.session) a.publishFinished();
-    const writer = a.writer;
-    if (!writer) return;
-    const save = unload ? writer.handOffForUnload([], end) : writer.finish(end);
-    if (!unload) {
-      const pending = closing.current;
-      pending.set(writer, end);
-      const done = () => pending.delete(writer);
-      void save.then(done, done);
-    }
-    const drain = () => writer.retryFinish(end);
-    drainPrevious.current = drain;
-    void save.catch(() => {
-      if (!live.current && drainPrevious.current === drain)
-        setView(v => ({ ...v, errorCode: 'server_error' }));
-    });
-  }, []);
+  const retire = useCallback(
+    (attempt: Attempt, end: string, unload = false) => {
+      clearTimeout(attempt.timer);
+      attempt.settle(false);
+      settleReply(attempt, 'cancelled');
+      attempt.ownership?.stop();
+      attempt.peer?.close();
+      if (attempt.session) attempt.publishFinished();
+      const writer = attempt.writer;
+      if (!writer) return;
+      const save = unload
+        ? writer.handOffForUnload([], end)
+        : writer.finish(end);
+      if (!unload) {
+        const pending = closing.current;
+        pending.set(writer, end);
+        const done = () => pending.delete(writer);
+        void save.then(done, done);
+      }
+      const drain = () => writer.retryFinish(end);
+      drainPrevious.current = drain;
+      void save.catch(() => {
+        if (!live.current && drainPrevious.current === drain)
+          setView(v => ({ ...v, errorCode: 'server_error' }));
+      });
+    },
+    [],
+  );
 
   const finish = useCallback(
     (reason: EndReason, error?: ErrorCode, unload = false) => {
-      const a = live.current;
-      if (!a) return;
+      const attempt = live.current;
+      if (!attempt) return;
       live.current = null;
-      a.cancelled =
+      attempt.cancelled =
         reason === 'user_end' ||
         reason === 'user_close' ||
         reason === 'lesson_changed';
-      if (a.candidate) {
-        a.candidate.cancelled = a.cancelled;
-        a.candidate.peer?.close({ flush: false });
-        a.candidate.settle(false);
-        clearTimeout(a.candidate.timer);
+      if (attempt.candidate)
+        cancelCandidate(attempt.candidate, attempt.cancelled);
+      if (attempt.deferred) {
+        const turns = attempt.deferred;
+        attempt.deferred = undefined;
+        enqueue(attempt, turns);
       }
-      if (a.deferred) {
-        const turns = a.deferred;
-        a.deferred = undefined;
-        enqueue(a, turns);
-      }
-      if (performance.now() >= a.deadline) {
+      if (performance.now() >= attempt.deadline) {
         reason = 'timeout';
         error = 'session_expired';
       }
       retire(
-        a,
+        attempt,
         reason === 'user_end' || reason === 'user_close'
           ? 'ended_by_user'
           : reason,
         unload,
       );
       releaseExclusive();
-      if (a.readyAt === undefined)
-        result(a, error ? 'failed' : 'cancelled', error ?? 'none');
+      if (attempt.readyAt === undefined)
+        reportConnectionResult(
+          attempt,
+          error ? 'failed' : 'cancelled',
+          error ?? 'none',
+        );
       else {
-        if (a.pending)
-          microphoneResult(a, error ? 'failed' : 'cancelled', error ?? 'none');
-        a.track(
+        if (attempt.pending)
+          microphoneResult(
+            attempt,
+            error ? 'failed' : 'cancelled',
+            error ?? 'none',
+          );
+        attempt.track(
           analytics.LIVE_VOICE_FOLLOW_UP_SESSION_END_EVENT,
           analytics.buildLiveVoiceFollowUpSessionEndAnalytics({
-            ...a.base,
-            durationMs: performance.now() - a.readyAt,
-            hadExchange: a.hadExchange || a.transcript.exchanged,
+            ...attempt.base,
+            durationMs: performance.now() - attempt.readyAt,
+            hadExchange: attempt.hadExchange || attempt.transcript.exchanged,
             endReason: reason,
           }),
         );
       }
       setView({
         ...initialState,
-        anchorElementBid: a.target.anchorElementBid,
+        anchorElementBid: attempt.target.anchorElementBid,
         endReason: reason,
         errorCode: error ?? null,
       });
@@ -260,52 +288,83 @@ export function useGptVoice(
   );
 
   const fail = useCallback(
-    (a: Attempt, error?: unknown) => {
-      if (live.current === a) finish('connection_error', failureCode(error));
+    (attempt: Attempt, error?: unknown) => {
+      if (live.current === attempt)
+        finish('connection_error', failureCode(error));
     },
     [finish],
   );
 
   const pause = useCallback(
     (reason: analytics.LiveVoiceFollowUpPauseReason = 'panel_closed') => {
-      const a = live.current;
-      if (!a) return;
-      if (a.pending || !a.connected || a.candidate) return finish('user_close');
-      if (a.paused) return;
-      a.paused = true;
-      settleReply(a, 'cancelled');
-      a.peer?.pause();
-      a.ownership?.pause();
+      const attempt = live.current;
+      if (!attempt) return;
+      if (attempt.readyAt === undefined) return finish('user_close');
+      if (attempt.paused && !attempt.resuming) return;
+      const wasPaused = attempt.paused;
+      attempt.paused = true;
+      attempt.resuming = undefined;
+      if (attempt.pending) {
+        microphoneResult(attempt, 'cancelled', 'none');
+        attempt.pending = false;
+      }
+      if (attempt.candidate) {
+        const next = attempt.candidate;
+        if (attempt.deferred) {
+          // The server may already be transferring ownership. Resolve that
+          // request with both peers silent and preserve whichever call survives.
+          next.paused = true;
+          next.peer?.pause();
+        } else {
+          attempt.candidate = undefined;
+          cancelCandidate(next, true);
+        }
+      }
+      settleReply(attempt, 'cancelled');
+      if (attempt.connected) {
+        attempt.peer?.pause();
+        attempt.ownership?.pause();
+      } else {
+        attempt.peer?.holdForValidation();
+      }
       releaseExclusive();
       setView(v => ({
         ...v,
         paused: true,
         microphoneMode: 'off',
+        microphonePending: false,
         inputActive: false,
       }));
-      a.track(
-        analytics.LIVE_VOICE_FOLLOW_UP_PAUSE_EVENT,
-        analytics.buildLiveVoiceFollowUpPauseAnalytics({ ...a.base, reason }),
-      );
+      if (!wasPaused)
+        attempt.track(
+          analytics.LIVE_VOICE_FOLLOW_UP_PAUSE_EVENT,
+          analytics.buildLiveVoiceFollowUpPauseAnalytics({
+            ...attempt.base,
+            reason,
+          }),
+        );
     },
     [finish, releaseExclusive],
   );
 
   const submitted = useCallback(
-    (a: Attempt, q: Question, interrupted: boolean) => {
-      settleReply(a, 'cancelled');
-      a.track(
+    (attempt: Attempt, question: Question, interrupted: boolean) => {
+      settleReply(attempt, 'cancelled');
+      attempt.track(
         analytics.LIVE_VOICE_FOLLOW_UP_TEXT_SUBMIT_EVENT,
         analytics.buildLiveVoiceFollowUpTextAnalytics({
-          ...a.base,
-          submissionMethod: q.method,
+          ...attempt.base,
+          submissionMethod: question.method,
           interrupted,
         }),
       );
-      a.waiting = {
-        id: q.id,
+      attempt.waiting = {
+        id: question.id,
         timer: setTimeout(() => {
-          if (live.current === a && settleReply(a, 'timeout', q.id))
+          if (
+            live.current === attempt &&
+            settleReply(attempt, 'timeout', question.id)
+          )
             setView(v => ({ ...v, errorCode: 'reply_timeout' }));
         }, 20_000),
       };
@@ -321,7 +380,7 @@ export function useGptVoice(
       const identity = () => ({
         outlineBid,
         anchorElementBid,
-        sessionBid: a.session!.session_bid,
+        sessionBid: attempt.session!.session_bid,
       });
       const history = (
         turn: LiveTurnCommit,
@@ -349,7 +408,8 @@ export function useGptVoice(
         : undefined;
       let earlyReply = false;
       const show = (message: GptTranscriptMessage) => {
-        if (a.session) options.onTranscript?.({ ...identity(), ...message });
+        if (attempt.session)
+          options.onTranscript?.({ ...identity(), ...message });
       };
       const transcript = new GptTranscript(
         message => {
@@ -357,21 +417,26 @@ export function useGptVoice(
           else show(message);
         },
         turn => {
-          if (provisional || !a.writer) return;
+          if (provisional || !attempt.writer) return;
           options.onTurnFinalized?.(history(turn));
           try {
-            if (a.deferred) a.deferred.push(turn);
-            else enqueue(a, [turn]);
+            if (attempt.deferred) attempt.deferred.push(turn);
+            else enqueue(attempt, [turn]);
           } catch (error) {
-            fail(a, error);
+            fail(attempt, error);
           }
         },
+        () =>
+          queueMicrotask(() => {
+            if (live.current === attempt)
+              finish('connection_error', 'server_error');
+          }),
       );
       let settle!: (ready: boolean) => void;
       const ready = new Promise<boolean>(resolve => {
         settle = resolve;
       });
-      const a: Attempt = {
+      const attempt: Attempt = {
         target,
         transcript,
         ready,
@@ -402,9 +467,9 @@ export function useGptVoice(
           }
         },
       };
-      if (prior) prior.candidate = a;
+      if (prior) prior.candidate = attempt;
       else {
-        live.current = a;
+        live.current = attempt;
         setView({
           ...initialState,
           open: true,
@@ -417,9 +482,9 @@ export function useGptVoice(
       }
       const current = () =>
         !notified &&
-        !document.hidden &&
-        (live.current === a ||
-          (!!prior && live.current === prior && prior.candidate === a));
+        (!document.hidden || attempt.paused) &&
+        (live.current === attempt ||
+          (!!prior && live.current === prior && prior.candidate === attempt));
       let interrupted = false;
       let muted = false;
       let notified = false;
@@ -428,23 +493,16 @@ export function useGptVoice(
         if (prior && live.current === prior) {
           if (notified) return;
           notified = true;
-          clearTimeout(a.timer);
-          a.peer?.close({ flush: false });
+          clearTimeout(attempt.timer);
+          attempt.peer?.close({ flush: false });
           // Revalidate the old revision before accepting more input. A lost
           // create response can mean the server already transferred ownership.
           void (async () => {
             try {
-              // A transport failure can hide a transfer that already succeeded.
-              if (
-                !(error instanceof LiveFollowUpControlError) ||
-                error.reason === 'response_lost' ||
-                error.reason === 'pending'
-              )
-                prior.peer!.holdForValidation();
               await prior.ownership!.resume();
-              if (live.current !== prior || prior.candidate !== a) return;
-              clearTimeout(prior.handoverGuard);
-              prior.peer!.activate(!prior.peer!.muted);
+              if (live.current !== prior || prior.candidate !== attempt) return;
+              if (prior.paused) prior.ownership!.pause();
+              else prior.peer!.activate(!prior.peer!.muted);
               prior.candidate = undefined;
               const turns = prior.deferred ?? [];
               prior.deferred = undefined;
@@ -453,48 +511,59 @@ export function useGptVoice(
             } catch (lost) {
               fail(prior, lost);
             } finally {
-              a.settle(false);
+              attempt.settle(false);
             }
           })();
-        } else fail(a, error);
+        } else fail(attempt, error);
       };
       const connected = async () => {
-        if (!current() || live.current !== a || a.connected || !a.session)
+        if (
+          !current() ||
+          live.current !== attempt ||
+          attempt.connected ||
+          !attempt.session
+        )
           return;
-        if (performance.now() >= a.deadline) return finish('timeout');
-        const peer = a.peer!;
+        if (performance.now() >= attempt.deadline) return finish('timeout');
+        const peer = attempt.peer!;
         try {
           if (question) {
             peer.registerTyped(question.id, question.text);
-            peer.activate(false);
-            if (a.session.registration_status === 'pending') {
-              await admission.current.register(a.session);
+            if (!attempt.paused) peer.activate(false);
+            if (attempt.session.registration_status === 'pending') {
+              await admission.current.register(attempt.session);
               if (!current()) return;
             }
             provisional?.forEach(show);
             provisional = undefined;
-            submitted(a, question, interrupted);
-            if (earlyReply) settleReply(a, 'audible', question.id);
+            submitted(attempt, question, interrupted);
+            if (earlyReply) settleReply(attempt, 'audible', question.id);
           }
-          a.connected = true;
-          peer.activate(!muted);
-          clearTimeout(a.timer);
-          a.timer = setTimeout(
+          attempt.connected = true;
+          if (attempt.paused) {
+            settleReply(attempt, 'cancelled');
+            peer.pause();
+            attempt.ownership?.pause();
+          } else peer.activate(!muted);
+          clearTimeout(attempt.timer);
+          attempt.timer = setTimeout(
             () => {
-              if (live.current === a) finish('timeout', 'session_expired');
+              if (live.current === attempt)
+                finish('timeout', 'session_expired');
             },
-            Math.max(0, a.deadline - performance.now()),
+            Math.max(0, attempt.deadline - performance.now()),
           );
           if (!prior) {
-            a.readyAt = performance.now();
-            result(a, 'success', 'none');
+            attempt.readyAt = performance.now();
+            reportConnectionResult(attempt, 'success', 'none');
           }
-          a.pending = false;
-          if (question) a.sending = false;
+          attempt.pending = false;
+          if (question) attempt.sending = false;
           setView(v => ({
             ...v,
             state: 'listening',
-            inputActive: peer.hasMicrophone && !muted,
+            paused: attempt.paused,
+            inputActive: peer.hasMicrophone && !muted && !attempt.paused,
             microphoneMode: peer.hasMicrophone
               ? muted
                 ? 'muted'
@@ -503,15 +572,16 @@ export function useGptVoice(
             microphonePending: false,
             textPending: false,
           }));
-          a.settle(true);
+          attempt.settle(true);
         } catch (error) {
           failure(error);
         }
       };
       const delivery = (id: string, outcome: 'accepted' | 'rejected') => {
-        if (live.current !== a || a.paused) return;
-        outcomeEvent(a, analytics.LIVE_TEXT_DELIVERY, outcome);
-        if (outcome === 'rejected' && settleReply(a, 'rejected', id))
+        if (live.current !== attempt) return;
+        outcomeEvent(attempt, analytics.LIVE_TEXT_DELIVERY, outcome);
+        if (attempt.paused) return;
+        if (outcome === 'rejected' && settleReply(attempt, 'rejected', id))
           setView(v => ({ ...v, errorCode: 'text_failed' }));
       };
       const setup = async () => {
@@ -522,15 +592,15 @@ export function useGptVoice(
             failure,
             {
               onAudibleReply: id => {
-                if (live.current !== a) return;
+                if (live.current !== attempt) return;
                 if (provisional && id === question?.id) earlyReply = true;
-                else settleReply(a, 'audible', id);
+                else settleReply(attempt, 'audible', id);
               },
               onSpokenQuestion: () => {
-                if (live.current === a) settleReply(a, 'cancelled');
+                if (live.current === attempt) settleReply(attempt, 'cancelled');
               },
               onMicrophoneEnded: () => {
-                if (live.current === a)
+                if (live.current === attempt)
                   setView(v => ({
                     ...v,
                     microphoneMode: 'off',
@@ -542,30 +612,24 @@ export function useGptVoice(
               onTypedError: id => delivery(id, 'rejected'),
             },
           );
-          a.peer = peer;
+          attempt.peer = peer;
           if (prior) await peer.copyMicrophone(prior.peer!);
           else if (!question) await peer.capture();
           if (!current()) return;
           const setupDeadline = performance.now() + 20_000;
-          a.timer = setTimeout(failure, 20_000);
+          attempt.timer = setTimeout(failure, 20_000);
           const offer = await peer.offer();
           if (!current()) return;
           if (prior) {
             await prior.writer!.drain();
             if (!current()) return;
-            // Keep the old call intact on refusal. Buffer new saves until
-            // the server has read this visible tail alongside durable history.
+            // Freeze the exact visible context until handover. The old
+            // tracks can resume on refusal after ownership validation.
+            interrupted = prior.peer!.audibleNow;
+            muted = prior.peer!.muted;
+            prior.peer!.holdForValidation();
             prior.deferred = [];
-            // Admission temporarily moves the server owner to a pending
-            // revision. Ignore outstanding polls for the old revision.
             prior.ownership!.pause();
-            prior.handoverGuard = setTimeout(
-              () => {
-                if (live.current === prior && prior.candidate === a)
-                  prior.peer!.holdForValidation();
-              },
-              Math.max(0, (prior.authorizedUntil ?? 0) - performance.now()),
-            );
           } else await drainPrevious.current?.();
           if (!current()) return;
           const session = await admission.current.create(
@@ -586,25 +650,25 @@ export function useGptVoice(
               }),
             },
             current,
-            prior ? undefined : reason => reportAttempt(a, reason),
+            prior ? undefined : reason => reportAttempt(attempt, reason),
           );
           if (!current()) {
             await endLiveFollowUpSession(session.session_bid, 'ended_by_user');
             return;
           }
           if (prior) {
-            interrupted = prior.peer!.audibleNow;
-            muted = prior.peer!.muted;
+            attempt.paused = prior.paused;
             prior.candidate = undefined;
-            live.current = a;
+            live.current = attempt;
             const buffered = prior.deferred ?? [];
             prior.deferred = undefined;
             enqueue(prior, buffered);
             retire(prior, 'replaced');
-            a.hadExchange = prior.hadExchange || prior.transcript.exchanged;
+            attempt.hadExchange =
+              prior.hadExchange || prior.transcript.exchanged;
           }
-          a.session = session;
-          a.writer = new LiveFollowUpTurnWriter(
+          attempt.session = session;
+          attempt.writer = new LiveFollowUpTurnWriter(
             session.session_bid,
             (turn, ack) => options.onTurnCommitted?.(history(turn, ack)),
             failure,
@@ -613,31 +677,33 @@ export function useGptVoice(
           if (
             typeof remaining !== 'number' ||
             !Number.isFinite(remaining) ||
-            !session.admission_revision
+            !session.admission_revision ||
+            // A voice-only server may silently ignore the startup question.
+            (question && !session.registration_status)
           )
             return failure();
-          a.deadline = performance.now() + Math.min(remaining, 900_000);
+          attempt.deadline = performance.now() + Math.min(remaining, 900_000);
           if (remaining <= 0) return finish('timeout');
-          if (a.deadline < setupDeadline) {
-            clearTimeout(a.timer);
-            a.timer = setTimeout(() => {
-              if (live.current === a) finish('timeout', 'session_expired');
+          if (attempt.deadline < setupDeadline) {
+            clearTimeout(attempt.timer);
+            attempt.timer = setTimeout(() => {
+              if (live.current === attempt)
+                finish('timeout', 'session_expired');
             }, remaining);
           }
           let validated = false;
-          a.ownership = new LiveFollowUpOwnership(
+          attempt.ownership = new LiveFollowUpOwnership(
             session.session_bid,
             session.admission_revision,
-            deadline => {
-              a.authorizedUntil = deadline;
+            () => {
               validated = true;
             },
             failure,
           );
-          await a.ownership.start(session.previous_admission_revision);
+          await attempt.ownership.start(session.previous_admission_revision);
           if (!current()) return;
           if (!validated) return failure();
-          if (performance.now() >= a.deadline) return finish('timeout');
+          if (performance.now() >= attempt.deadline) return finish('timeout');
           // Preserve the order of the two session outboxes even when the
           // predecessor's last acknowledgement is delayed.
           if (prior) await drainPrevious.current?.();
@@ -647,7 +713,7 @@ export function useGptVoice(
         }
       };
       void setup();
-      return a;
+      return attempt;
     },
     [
       outlineBid,
@@ -667,57 +733,73 @@ export function useGptVoice(
   );
 
   const resume = useCallback(
-    async (a: Attempt, microphone: boolean) => {
-      const paused = a.paused;
-      a.pending = microphone;
+    async (attempt: Attempt, microphone: boolean) => {
+      const wasPaused = attempt.paused;
+      const request = Symbol();
+      attempt.resuming = request;
+      const current = () =>
+        live.current === attempt && attempt.resuming === request;
+      attempt.pending = microphone;
       setView(v => ({
         ...v,
         microphonePending: microphone,
         microphoneError: null,
         errorCode: null,
       }));
-      try {
-        if (paused) {
-          requestExclusive(() => pause('audio_replaced'));
-          await a.ownership!.resume();
-          if (live.current !== a) return false;
-        }
-        if (microphone) await a.peer!.capture();
-        if (live.current !== a) return false;
-        if (document.hidden || performance.now() >= a.deadline) {
-          finish('user_close');
+      if (wasPaused) {
+        requestExclusive(() => pause('audio_replaced'));
+        try {
+          await attempt.ownership!.resume();
+        } catch (error) {
+          if (current()) fail(attempt, error);
           return false;
         }
-        a.paused = false;
-        a.pending = false;
-        a.peer!.activate(microphone);
-        if (microphone) microphoneResult(a, 'success', 'none');
-        setView(v => ({
-          ...v,
-          paused: false,
-          microphoneMode: microphone ? 'live' : 'off',
-          inputActive: microphone,
-          microphonePending: false,
-        }));
-        if (paused)
-          a.track(
-            analytics.LIVE_VOICE_FOLLOW_UP_RESUME_EVENT,
-            analytics.buildLiveVoiceFollowUpResumeAnalytics(a.base),
-          );
-        return true;
-      } catch (error) {
-        if (paused) fail(a, error);
-        else if (live.current === a) {
-          a.pending = false;
-          microphoneResult(a, 'failed', failureCode(error));
-          setView(v => ({
-            ...v,
-            microphonePending: false,
-            microphoneError: failureCode(error),
-          }));
+        if (!current()) return false;
+      }
+      // Once ownership is verified a denied microphone is a recoverable
+      // input error. The same peer can still play replies and accept text.
+      let microphoneError: ErrorCode | null = null;
+      if (microphone) {
+        try {
+          await attempt.peer!.capture();
+        } catch (error) {
+          microphoneError = failureCode(error);
         }
+      }
+      if (!current()) return false;
+      if (document.hidden) {
+        pause('page_hidden');
         return false;
       }
+      if (performance.now() >= attempt.deadline) {
+        finish('timeout', 'session_expired');
+        return false;
+      }
+      attempt.resuming = undefined;
+      attempt.paused = false;
+      attempt.pending = false;
+      const capturing = microphone && !microphoneError;
+      attempt.peer!.activate(capturing);
+      if (microphone)
+        microphoneResult(
+          attempt,
+          microphoneError ? 'failed' : 'success',
+          microphoneError ?? 'none',
+        );
+      setView(v => ({
+        ...v,
+        paused: false,
+        microphoneMode: capturing ? 'live' : 'off',
+        inputActive: capturing,
+        microphonePending: false,
+        microphoneError,
+      }));
+      if (wasPaused)
+        attempt.track(
+          analytics.LIVE_VOICE_FOLLOW_UP_RESUME_EVENT,
+          analytics.buildLiveVoiceFollowUpResumeAnalytics(attempt.base),
+        );
+      return !microphoneError;
     },
     [requestExclusive, pause, finish, fail],
   );
@@ -753,51 +835,62 @@ export function useGptVoice(
         text.length > LIVE_QUESTION_LIMIT
       )
         return false;
-      const q: Question = { text, method, id: crypto.randomUUID() };
-      const a = live.current;
-      if (!a) return readiness === 'ready' && connect(target, q).ready;
-      if (a.sending || a.target.anchorElementBid !== target.anchorElementBid)
+      const question: Question = { text, method, id: crypto.randomUUID() };
+      const attempt = live.current;
+      if (!attempt)
+        return readiness === 'ready' && connect(target, question).ready;
+      if (
+        attempt.sending ||
+        attempt.target.anchorElementBid !== target.anchorElementBid
+      )
         return false;
-      a.sending = true;
+      attempt.sending = true;
       setView(v => ({ ...v, textPending: true, errorCode: null }));
       try {
-        if (!(await a.ready) || live.current !== a) return false;
-        if (a.paused && !(await resume(a, false))) return false;
-        const wire = await buildGptUpdate(q.id, text);
-        if (live.current !== a || a.paused || document.hidden) return false;
+        if (!(await attempt.ready) || live.current !== attempt) return false;
+        if (attempt.paused && !(await resume(attempt, false))) return false;
+        const wire = await buildGptUpdate(question.id, text);
+        if (live.current !== attempt || attempt.paused || document.hidden)
+          return false;
         if (wire === null) {
-          a.track(
+          attempt.track(
             analytics.LIVE_RESTART_ATTEMPT,
-            analytics.buildLiveVoiceFollowUpAttemptAnalytics(a.base),
+            analytics.buildLiveVoiceFollowUpAttemptAnalytics(attempt.base),
           );
-          const replacement = connect(target, q, a);
+          const replacement = connect(target, question, attempt);
           const sent = await replacement.ready;
           outcomeEvent(
-            a,
+            attempt,
             analytics.LIVE_RESTART_RESULT,
             sent
               ? 'success'
-              : live.current === a
-                ? 'refused'
-                : replacement.cancelled
-                  ? 'cancelled'
+              : replacement.cancelled
+                ? 'cancelled'
+                : live.current === attempt
+                  ? 'refused'
                   : 'failed',
           );
           return sent;
         }
-        const interrupted = a.peer!.sendTyped(wire, q.id, text);
-        submitted(a, q, interrupted);
+        // Do not dispatch a question that cannot own another durable turn.
+        if (!attempt.transcript.canSubmitTyped(text)) {
+          finish('timeout', 'session_expired');
+          return false;
+        }
+        const interrupted = attempt.peer!.sendTyped(wire, question.id, text);
+        submitted(attempt, question, interrupted);
         return true;
       } catch {
-        if (live.current === a)
+        if (live.current === attempt)
           setView(v => ({ ...v, errorCode: 'text_failed' }));
         return false;
       } finally {
-        a.sending = false;
-        if (live.current === a) setView(v => ({ ...v, textPending: false }));
+        attempt.sending = false;
+        if (live.current === attempt)
+          setView(v => ({ ...v, textPending: false }));
       }
     },
-    [eligible, readiness, connect, resume, submitted],
+    [eligible, readiness, connect, resume, submitted, finish],
   );
   useEffect(() => {
     const hide = () => {
@@ -825,18 +918,18 @@ export function useGptVoice(
     [],
   );
   const toggleMuted = useCallback(() => {
-    const a = live.current;
-    if (!a || a.pending || a.paused) return;
-    const muted = a.peer?.toggle();
+    const attempt = live.current;
+    if (!attempt || attempt.pending || attempt.paused) return;
+    const muted = attempt.peer?.toggle();
     if (muted === undefined) return;
     setView(v => ({
       ...v,
       microphoneMode: muted ? 'muted' : 'live',
       inputActive: !muted,
     }));
-    a.track(
+    attempt.track(
       analytics.LIVE_VOICE_FOLLOW_UP_MUTE_CHANGE_EVENT,
-      analytics.buildLiveVoiceFollowUpMuteAnalytics(a.base, muted),
+      analytics.buildLiveVoiceFollowUpMuteAnalytics(attempt.base, muted),
     );
   }, []);
   return {

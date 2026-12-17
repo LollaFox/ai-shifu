@@ -701,7 +701,7 @@ def test_session_mints_constrained_token_and_returns_no_internal_ws_or_cookie(
             "session_bid": "session-1",
             "rotation_enabled": False,
             "legacy": True,
-            "gpt": False,
+            "admission_mode": providers.LiveAdmissionMode.BROWSER_CREDENTIAL,
             "register_on_connect": False,
         }
     ]

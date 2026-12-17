@@ -12,7 +12,9 @@ switch to typing, hear the reply and reopen exactly the displayed dialogue.
 - [x] 2026-12-17 08:36 UTC — Defined the [analytics contract](../../product-specs/gemini-live-follow-up-analytics.md) and reproduced the read-only composer.
 - [x] 2026-12-17 08:49 UTC — Verified dialogue, typed input and account ownership through browser and server tests.
 - [x] 2026-12-17 08:56 UTC — Exercised failed registration, resumed indexing and the authorization deadline during slow handover.
-- [ ] 2026-12-17 08:58 UTC — Complete repository checks and independent review.
+- [x] 2026-12-17 09:00 UTC — Passed the repository hooks and committed the implementation.
+- [x] 2026-12-17 09:06 UTC — Reviewed standards and spec independently against fork baseline `3bc2e6fac`.
+- [x] 2026-12-17 09:14 UTC — Verified the corrections in the complete learner browser suite and web unit suite.
 
 ## Surprises & Discoveries
 
@@ -38,19 +40,55 @@ receipt is outstanding.
 ## Outcomes & Retrospective
 
 The learner loopback exercises real Chromium media and a simulated provider.
-The server suite includes isolated Redis concurrency and MySQL persistence.
-The full web unit suite passed 4,332 tests. The baseline type check includes
-eight unrelated errors in navigation and lesson tests.
+All 114 browser checks and 4,341 web unit tests passed. The broad backend
+run and environment-corrected reruns covered 16,868 distinct passing tests
+and 25 optional skips. Checks included isolated Redis contention and MySQL
+persistence. The final provider and route changes passed 361 focused server
+tests. Lint passed. Type checking reported the same eight unrelated errors
+in existing navigation and lesson tests, with no new diagnostics.
+
+### Standards review
+
+The review identified five contract issues and four maintainability concerns.
+The writer and transcript now share the same report sizing code. At the
+existing 60 KiB transport budget, per-message bound or 200-turn session
+limit, stop before showing an unsavable caption and save the visible prefix.
+Preflight a typed turn before dispatch so its draft survives a full session.
+Matched receipts and rejections remain measurable while paused or after a
+later question. Cancellation and excluded populations have browser coverage.
+New translation keys use lowerCamelCase. The provider registry owns admission
+mode and registration policy. Shared acknowledgment and quiet measurement
+code remove duplicate branches. Lifecycle names distinguish the current
+attempt, predecessor and candidate.
+
+### Spec review
+
+Eight findings led to these corrections. Follow a lost request by its ID
+during the bounded admission window and retire only that offer if it issues.
+Preserve the session when hiding during a microphone prompt or handover.
+Permission denial leaves typing available. Freeze both media directions
+while provisioning from the exact visible snapshot, then restore the same
+tracks only on a verified refusal. Keep Gemini's existing draft comparison.
+
+Use decoded quiet and queued caption timing to recognize interruptions and
+fresh replies. A fresh input caption can precede local microphone detection.
+Recalibrate unpublished speech on later playback. Once a new student message
+appears, an unseen interrupted teacher caption cannot be inserted above it.
+Preserve the first-display order of all other replies.
+
+### Timing evidence and limits
 
 Local synthetic speech produced an 832 ms mid-question pause, a 640 ms
 teacher clause break and a 422 ms acknowledgment. The starting thresholds
 are 1,200 ms of measured learner quiet (480 ms after terminal punctuation),
 720 ms for the teacher and 320 ms of grace after a caption. Playback
-suppression checks 220 ms of decoded silence independently. Missing
-samples cannot prove silence. These are estimates. Longer natural pauses
-and continuous audio across an interruption still need provider evaluation.
-No paid calls were made. The update tokenizer assumes o200k_base. No
-startup token budget, compression or crash recovery was added.
+suppression checks 220 ms of decoded silence. A distinct onset after at
+least 65 ms of measured quiet can resume earlier outside the interrupted
+caption intervals. Missing samples cannot prove silence. RTP carries no
+per-reply identity here. Longer natural pauses and continuous audio across
+an interruption remain ambiguous. No paid calls were made. The running
+update tokenizer assumes `o200k_base`. Total startup token budgeting,
+compression and crash recovery remain out of scope.
 
 ## Context and Orientation
 

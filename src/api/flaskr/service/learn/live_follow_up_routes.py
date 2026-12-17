@@ -27,7 +27,6 @@ from flaskr.service.learn.agent.lesson_source import resolve_lesson_source
 from flaskr.service.learn.ask.context import (
     build_follow_up_conversation_context,
 )
-from flaskr.service.learn.gpt_live import GptLive
 from flaskr.service.learn.learn_dtos import LearnOutlineItemInfoDTO, OutlineType
 from flaskr.service.learn.learn_funcs import get_outline_item_tree
 from flaskr.service.learn.live_follow_up_admission import (
@@ -50,7 +49,6 @@ from flaskr.service.learn.live_follow_up_capacity import (
     LiveFollowUpCapacityError,
 )
 from flaskr.service.learn.live_follow_up_config import (
-    GPT_LIVE_MODEL_ID,
     LIVE_FOLLOW_UP_SESSION_MS,
     is_gemini_live_rotation_enabled,
     is_live_follow_up_model,
@@ -507,7 +505,7 @@ def _replacement_source_matches(
         and source.session_bid == operation.replace_session_bid
         and source.user_bid == binding.user_bid
         and source.origin == binding.origin
-        and source.model == binding.model == GPT_LIVE_MODEL_ID
+        and source.model == binding.model
         and source.shifu_bid == binding.shifu_bid
         and source.outline_bid == binding.outline_bid
         and source.anchor_element_bid == binding.anchor_element_bid
@@ -535,7 +533,7 @@ def _admission_request(
     predecessor = str(payload.get("replace_session_bid") or "").strip()
     revision = str(payload.get("expected_admission_revision") or "").strip()
     takeover = payload.get("operation") == "takeover"
-    gpt_replace = payload.get("operation") == "replace"
+    typed_replacement = payload.get("operation") == "replace"
     if (
         not anchor
         or len(anchor) > 64
@@ -547,7 +545,7 @@ def _admission_request(
         or len(predecessor) > 64
         or len(revision) > 128
         or (not takeover and bool(predecessor) != bool(revision))
-        or (gpt_replace and not predecessor)
+        or (typed_replacement and not predecessor)
         or (takeover and (predecessor or "expected_admission_revision" not in payload))
     ):
         raise_param_error("live_follow_up")
@@ -568,7 +566,7 @@ def _admission_request(
         replace_session_bid=predecessor,
         expected_admission_revision=revision,
         takeover=takeover,
-        gpt_replace=gpt_replace,
+        gpt_replace=typed_replacement,
     )
 
 
@@ -631,6 +629,16 @@ def _status_response(
         return _admission_failure(operation.request_bid, rotation_enabled=rotation)
 
 
+def _turn_acknowledgement(
+    session_bid: str,
+    turn_index: int,
+    result: LiveTurnPersistenceResult | None = None,
+) -> dict[str, object]:
+    if result is None:
+        result = load_persisted_live_follow_up_turn(session_bid, turn_index)
+    return live_turn_acknowledgement(session_bid, turn_index, result)
+
+
 def _retire_session_admission(app: Flask, session: StoredLiveFollowUpSession) -> None:
     if session.admission and session.admission_revision:
         retire_admission(
@@ -648,6 +656,8 @@ def _complete_session_admission(
     operation: AdmissionRequest,
     result: AdmissionResult,
     session: StoredLiveFollowUpSession,
+    *,
+    undisclosed: bool,
 ) -> None:
     if not complete_admission(
         app,
@@ -655,7 +665,7 @@ def _complete_session_admission(
         result,
         session_payload=serialize_live_follow_up_session(session),
     ):
-        raise LiveSetupError(undisclosed=session.binding.model != GPT_LIVE_MODEL_ID)
+        raise LiveSetupError(undisclosed=undisclosed)
 
 
 def _failed_operation_response(
@@ -864,13 +874,9 @@ def register_live_follow_up_routes(
             )
         except LiveFollowUpModelUnavailableError:
             raise_param_error("follow_up_model")
-        transport = live_providers.resolve_live_transport(
-            follow_up_info.ask_model, payload
-        )
-
-        gpt = isinstance(transport, GptLive)
-        registration_required = isinstance(transport, GptLive) and bool(
-            transport.initial_question
+        start = live_providers.resolve_live_transport(follow_up_info.ask_model, payload)
+        can_release_before_disclosure = (
+            start.admission_mode.can_release_before_disclosure
         )
         recent_messages = _replacement_history(payload)
         session_bid = generate_id(app)
@@ -909,9 +915,8 @@ def register_live_follow_up_routes(
                 shifu_bid=shifu_bid,
                 outline_bid=outline_bid,
             )
-            if admission_request.gpt_replace:
-                if not registration_required or legacy:
-                    raise_param_error("live_follow_up")
+            start.validate_operation(admission_request, legacy=legacy)
+            if payload.get("operation") == "replace":
                 try:
                     previous = load_live_follow_up_session(
                         app,
@@ -927,10 +932,6 @@ def register_live_follow_up_routes(
                     return _replacement_rejection(
                         app, admission_request, rotation_enabled=rotation
                     )
-            elif gpt and (
-                admission_request.replace_session_bid or admission_request.takeover
-            ):
-                raise_param_error("live_follow_up")
 
             system_instruction, history = _build_conversation(
                 app,
@@ -944,8 +945,8 @@ def register_live_follow_up_routes(
                 session_bid=session_bid,
                 rotation_enabled=rotation,
                 legacy=legacy,
-                gpt=gpt,
-                register_on_connect=registration_required,
+                admission_mode=start.admission_mode,
+                register_on_connect=start.registration_required,
             )
             if admission.lease is None:
                 if legacy:
@@ -958,7 +959,7 @@ def register_live_follow_up_routes(
                 return _make_live_response(admission.data)
             # The atomic Redis TIME epoch bounds token and every capacity scope.
             issued_at = datetime.fromtimestamp(admission.issued_at_ms / 1000, tz=UTC)
-            connection = transport.connect(
+            connection = start.transport.connect(
                 voice=voice,
                 instruction=system_instruction,
                 history=history,
@@ -973,7 +974,13 @@ def register_live_follow_up_routes(
                 admission=admission_request,
                 admission_revision=str(admission.data["admission_revision"]),
             )
-            _complete_session_admission(app, admission_request, admission, session)
+            _complete_session_admission(
+                app,
+                admission_request,
+                admission,
+                session,
+                undisclosed=can_release_before_disclosure,
+            )
             # Use the same Redis clock as credential issuance and risk leases,
             # not the HTTP worker's or learner device's wall clock.
             expires_in_ms = max(
@@ -986,7 +993,10 @@ def register_live_follow_up_routes(
             if admission is not None and admission_request is not None:
                 with contextlib.suppress(Exception):
                     fail_admission(
-                        app, admission_request, admission, undisclosed=not gpt
+                        app,
+                        admission_request,
+                        admission,
+                        undisclosed=can_release_before_disclosure,
                     )
             if not legacy:
                 return _failed_operation_response(
@@ -1019,7 +1029,7 @@ def register_live_follow_up_routes(
             admission=admission,
             rotation_enabled=rotation,
             expires_in_ms=expires_in_ms,
-            registration_required=registration_required,
+            registration_required=start.registration_required,
         )
 
     def require_direct_session(
@@ -1085,7 +1095,7 @@ def register_live_follow_up_routes(
         revision = payload.get("admission_revision")
         rotation = is_gemini_live_rotation_enabled()
         if (
-            session.binding.model != GPT_LIVE_MODEL_ID
+            not live_providers.supports_live_registration(session.binding.model)
             or not session.admission
             or request_bid != session.admission.request_bid
             or revision != session.admission_revision
@@ -1229,9 +1239,8 @@ def register_live_follow_up_routes(
                 receipt["last_committed_index"]
             ):
                 raise
-            result = load_persisted_live_follow_up_turn(session_bid, turn.turn_index)
             return _make_live_response(
-                live_turn_acknowledgement(session_bid, turn.turn_index, result)
+                _turn_acknowledgement(session_bid, turn.turn_index)
             )
         touch_direct_session(session, finalizing=True)
         try:
@@ -1254,7 +1263,7 @@ def register_live_follow_up_routes(
         except (LiveFollowUpSessionStoreError, LiveFollowUpPersistenceError):
             raise_param_error("live_follow_up_turn")
         return _make_live_response(
-            live_turn_acknowledgement(session_bid, turn.turn_index, result)
+            _turn_acknowledgement(session_bid, turn.turn_index, result)
         )
 
     @app.route(
@@ -1285,14 +1294,11 @@ def register_live_follow_up_routes(
                 turn.turn_index > int(receipt["last_committed_index"]) for turn in turns
             ):
                 raise
-            for turn in turns:
-                if turn.message_id is not None:
-                    durable = load_persisted_live_follow_up_turn(
-                        session_bid, turn.turn_index
-                    )
-                    acknowledgements.append(
-                        live_turn_acknowledgement(session_bid, turn.turn_index, durable)
-                    )
+            acknowledgements = [
+                _turn_acknowledgement(session_bid, turn.turn_index)
+                for turn in turns
+                if turn.message_id is not None
+            ]
             return _make_live_response(
                 {
                     "session_bid": session_bid,
@@ -1333,32 +1339,21 @@ def register_live_follow_up_routes(
                 ):
                     raise LiveFollowUpSessionRejectedError
                 for turn in turns:
-                    if turn.turn_index <= bound_session.turn_state.last_committed_index:
-                        if turn.message_id is not None:
-                            durable = load_persisted_live_follow_up_turn(
-                                session_bid, turn.turn_index
-                            )
-                            acknowledgements.append(
-                                live_turn_acknowledgement(
-                                    session_bid, turn.turn_index, durable
-                                )
-                            )
-                        continue
-                    touch_live_follow_up_session(
-                        app, session_bid=session_bid, finalizing=True
-                    )
-                    reservation = reserve_live_follow_up_turn(
-                        app,
-                        session_bid=session_bid,
-                        turn_index=turn.turn_index,
-                        recover_pending=True,
-                    )
-                    result = persist_reserved_turn(bound_session, turn, reservation)
+                    result = None
+                    if turn.turn_index > bound_session.turn_state.last_committed_index:
+                        touch_live_follow_up_session(
+                            app, session_bid=session_bid, finalizing=True
+                        )
+                        reservation = reserve_live_follow_up_turn(
+                            app,
+                            session_bid=session_bid,
+                            turn_index=turn.turn_index,
+                            recover_pending=True,
+                        )
+                        result = persist_reserved_turn(bound_session, turn, reservation)
                     if turn.message_id is not None:
                         acknowledgements.append(
-                            live_turn_acknowledgement(
-                                session_bid, turn.turn_index, result
-                            )
+                            _turn_acknowledgement(session_bid, turn.turn_index, result)
                         )
                 latest_session = load_live_follow_up_session(
                     app,

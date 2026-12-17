@@ -74,6 +74,8 @@ declare global {
     voiceEvents: TrackedEvent[];
     readVoiceAudio: typeof readAudio;
     savedVoiceHistory?: AskMessage[];
+    voicePreview?: boolean;
+    voiceClassroom?: boolean;
   }
 }
 window.readVoiceAudio = readAudio;
@@ -115,13 +117,13 @@ function Composer() {
     liveProvider: location.search === '?openai' ? 'openai' : 'google',
     shifuBid: 'course',
     outlineBid: 'lesson',
-    previewMode: false,
+    previewMode: !!window.voicePreview,
     learningMode: 'read',
-    sessionScope: 'read',
+    sessionScope: window.voiceClassroom ? 'classroom' : 'read',
   });
   useLiveReadinessAnalytics({
     enabled: true,
-    previewMode: false,
+    previewMode: !!window.voicePreview,
     shifuBid: 'course',
     outlineBid: 'lesson',
     anchorElementBid: 'anchor',

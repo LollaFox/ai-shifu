@@ -2,28 +2,19 @@ import {
   commitLiveFollowUpTurn,
   endLiveFollowUpSession,
   finalizeLiveFollowUpSession,
-  type LiveFollowUpTurnReport,
   type LiveFollowUpTurnAcknowledgement,
 } from '@/lib/live-voice-follow-up';
+import {
+  fitsUnloadRequest,
+  toLiveTurnReport,
+  type LiveTurnCommit,
+} from './live-follow-up-turn-report';
 
-export type LiveSpeakerReply = {
-  messageId: string;
-  text: string;
-};
+export type {
+  LiveSpeakerReply,
+  LiveTurnCommit,
+} from './live-follow-up-turn-report';
 
-export type LiveTurnCommit = {
-  messageId?: string;
-  replies?: LiveSpeakerReply[];
-  turnIndex: number;
-  userTranscript: string;
-  playedAnswerTranscript: string;
-  fullAnswerTranscript: string;
-  interrupted: boolean;
-  usageMetadata: Record<string, unknown> | null;
-  latencyMs: number;
-};
-
-const MAX_UNLOAD_REPORT_BYTES = 60 * 1024 - 256;
 const NORMAL_DRAIN_TIMEOUT_MS = 5_000;
 const RETAINED_TURN_TIMEOUT_MS = 10_000;
 // Keep closing requests within the credential's 30-second finalization grace.
@@ -48,29 +39,6 @@ const waitForReport = async <T>(
     clearTimeout(timer);
   }
 };
-
-const toReport = (commit: LiveTurnCommit): LiveFollowUpTurnReport => ({
-  turn_index: commit.turnIndex,
-  user_transcript: commit.userTranscript,
-  played_answer_transcript:
-    commit.replies === undefined ? commit.playedAnswerTranscript : '',
-  ...(commit.messageId !== undefined && commit.replies !== undefined
-    ? {
-        message_id: commit.messageId,
-        replies: commit.replies.map(reply => ({
-          message_id: reply.messageId,
-          text: reply.text,
-        })),
-      }
-    : {}),
-  interrupted: commit.interrupted,
-  usage_metadata: commit.usageMetadata,
-  latency_ms: commit.latencyMs,
-});
-
-const fitsUnloadRequest = (commits: LiveTurnCommit[]) =>
-  new Blob([JSON.stringify(commits.map(toReport))]).size <=
-  MAX_UNLOAD_REPORT_BYTES;
 
 /** Retains normal reports independently of the single unload request budget. */
 export class LiveFollowUpTurnWriter {
@@ -155,7 +123,7 @@ export class LiveFollowUpTurnWriter {
         }
         const acknowledgement = await commitLiveFollowUpTurn(
           this.sessionBid,
-          toReport(retained),
+          toLiveTurnReport(retained),
         );
         this.publish(retained, acknowledgement);
       };
@@ -214,7 +182,7 @@ export class LiveFollowUpTurnWriter {
     outstanding: LiveTurnCommit[],
     reason: string,
   ) {
-    const reports = outstanding.map(toReport);
+    const reports = outstanding.map(toLiveTurnReport);
     for (let attempt = 1; ; attempt += 1) {
       try {
         const result = await this.waitForClosingRequest(() =>
@@ -362,7 +330,7 @@ export class LiveFollowUpTurnWriter {
       if (!commit) break;
       try {
         const acknowledgement = await this.waitForClosingRequest(() =>
-          commitLiveFollowUpTurn(this.sessionBid, toReport(commit)),
+          commitLiveFollowUpTurn(this.sessionBid, toLiveTurnReport(commit)),
         );
         this.publish(commit, acknowledgement);
       } catch {

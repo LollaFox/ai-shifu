@@ -416,6 +416,7 @@ async function prepareGpt(page: Page, expiresIn = 900_000) {
     rejectRestart: false,
     failHandover: false,
     failRegister: false,
+    voiceOnlyServer: false,
     replacementGate: Promise.resolve(),
     savedSessions: [] as string[],
     starts: [] as Array<{
@@ -485,7 +486,8 @@ async function prepareGpt(page: Page, expiresIn = 900_000) {
             );
       return respond({
         session_bid: 'session-' + account.sessions,
-        ...(initial_question && { registration_status: 'pending' }),
+        ...(initial_question &&
+          !account.voiceOnlyServer && { registration_status: 'pending' }),
         request_bid,
         admission_revision: 'revision-' + account.sessions,
         operation_status: 'issued',
@@ -1187,7 +1189,7 @@ test('manual GPT restart waits for the prior turn before requesting new session 
     .toEqual(['ended_by_user', 'ended_by_user']);
 });
 
-test('a delayed prefix from before an interruption stays with the first question', async ({
+test('an unpublished prefix cannot appear above a newer student question', async ({
   page,
 }) => {
   const { account, end, peer, audio } = await openGpt(page);
@@ -1221,7 +1223,7 @@ test('a delayed prefix from before an interruption stays with the first question
     { heard, onset },
   );
   await expect(page.getByRole('listitem')).toHaveText(
-    ['Which steps?', 'First gather the data.', 'Why?'],
+    ['Which steps?', 'Why?'],
     { timeout: 2500 },
   );
   // A pause inside the previous answer must not reopen playback while
@@ -1245,7 +1247,7 @@ test('a delayed prefix from before an interruption stays with the first question
   await end.click();
   await expect.poll(() => account.ended).toHaveLength(1);
   expect(account.saved).toMatchObject([
-    { replies: [{ text: 'First gather the data.' }], interrupted: true },
+    { replies: [], interrupted: true },
     { user_transcript: 'Why?', replies: [] },
   ]);
 });
@@ -1367,7 +1369,7 @@ for (const outcome of ['denied', 'cancelled'] as const) {
   test(
     'GPT resume microphone ' +
       outcome +
-      ' closes the connection with one additional microphone result',
+      ' records one additional microphone result',
     async ({ page }) => {
       const { account, start, end } = await openGpt(page);
       await setHidden(page, true);
@@ -1382,7 +1384,16 @@ for (const outcome of ['denied', 'cancelled'] as const) {
       }, outcome);
       await start.click();
       await expect(page).toHaveTitle('resuming capture');
-      if (outcome === 'cancelled') await end.click();
+      if (outcome === 'denied') {
+        await expect(page.getByRole('alert')).toContainText(
+          chat.liveVoiceMicrophoneOptional,
+          { timeout: 2000 },
+        );
+        expect(account.ended).toEqual([]);
+        await sendTyped(page, 'Let me type');
+        await expect(page.getByRole('textbox')).toHaveValue('');
+      }
+      await end.click();
       await expect.poll(() => account.ended).toHaveLength(1);
       const events = await page.evaluate(() => window.voiceEvents);
       expect(
@@ -1409,7 +1420,9 @@ for (const outcome of ['denied', 'cancelled'] as const) {
       expect(
         events.filter(e => e.name === 'learner_voice_follow_up_result'),
       ).toHaveLength(1);
-      expect(events.filter(e => e.name.endsWith('_resume'))).toEqual([]);
+      expect(events.filter(e => e.name.endsWith('_resume'))).toHaveLength(
+        outcome === 'denied' ? 1 : 0,
+      );
       expect(account.sessions).toBe(1);
     },
   );
@@ -1579,7 +1592,7 @@ test('GPT editing leaves the muted call playing until Send and a rejection prese
     });
   });
   await expect(page.getByRole('alert')).toContainText(
-    chat.liveVoiceErrors.text_failed,
+    chat.liveVoiceErrors.textFailed,
   );
   await expect(draft).toHaveValue('Keep editing');
   await expect(unmute).toBeEnabled();
@@ -1689,7 +1702,7 @@ test('GPT refusal keeps the original muted peer and editable draft without a wai
   account.rejectRestart = true;
   await sendTyped(page, longQuestion);
   await expect(page.getByRole('alert')).toContainText(
-    chat.liveVoiceErrors.restart_limit,
+    chat.liveVoiceErrors.restartLimit,
     { timeout: 4000 },
   );
   expect(await typedEvents(page)).toEqual([
@@ -1749,7 +1762,7 @@ test('GPT missing reply times out once despite a receipt, then answers on the sa
     }),
   );
   await expect(page.getByRole('alert')).toContainText(
-    chat.liveVoiceErrors.reply_timeout,
+    chat.liveVoiceErrors.replyTimeout,
     { timeout: 23000 },
   );
   expect(
@@ -1770,19 +1783,22 @@ test('GPT missing reply times out once despite a receipt, then answers on the sa
   ]);
 });
 
-test('GPT failed startup registration keeps only an editable draft', async ({
-  page,
-}) => {
-  const { account, end } = await prepareGpt(page);
-  account.failRegister = true;
-  await sendTyped(page, 'Unsaved draft');
-  await expect.poll(() => account.ended.length).toBe(1);
-  await expect(page.getByRole('textbox')).toHaveValue('Unsaved draft');
-  await expect(page.getByRole('listitem')).toHaveCount(0);
-  expect(account.saved).toEqual([]);
-  expect(await typedEvents(page)).toEqual([]);
-  await expect(end).toHaveCount(0);
-});
+for (const failure of ['voiceOnlyServer', 'failRegister'] as const)
+  test(
+    'GPT failed startup registration keeps only an editable draft for ' +
+      failure,
+    async ({ page }) => {
+      const { account, end } = await prepareGpt(page);
+      account[failure] = true;
+      await sendTyped(page, 'Unsaved draft');
+      await expect.poll(() => account.ended.length).toBe(1);
+      await expect(page.getByRole('textbox')).toHaveValue('Unsaved draft');
+      await expect(page.getByRole('listitem')).toHaveCount(0);
+      expect(account.saved).toEqual([]);
+      expect(await typedEvents(page)).toEqual([]);
+      await expect(end).toHaveCount(0);
+    },
+  );
 
 test('GPT long Send while Start is connecting goes only to the replacement', async ({
   page,
@@ -1822,7 +1838,7 @@ test('GPT local Send failure leaves the old answer playing and the draft editabl
   });
   await sendTyped(page, 'Try again');
   await expect(page.getByRole('alert')).toContainText(
-    chat.liveVoiceErrors.text_failed,
+    chat.liveVoiceErrors.textFailed,
   );
   expect((await audio()).rms).toBeGreaterThan(0.08);
   await expect(page.getByRole('textbox')).toHaveValue('Try again');
@@ -1859,7 +1875,7 @@ test('GPT typed resume checks ownership and leaves the microphone off', async ({
   expect(account.saved[0].turn_index).toBe(1);
 });
 
-test('GPT stops the predecessor at its authorization deadline while replacement is uncertain', async ({
+test('GPT freezes the visible dialogue and both tracks while replacement is uncertain', async ({
   page,
 }) => {
   const { account, end, peer, mute } = await openGpt(page);
@@ -1869,15 +1885,276 @@ test('GPT stops the predecessor at its authorization deadline while replacement 
   const creating = page.waitForRequest('**/session');
   await sendTyped(page, longQuestion);
   await creating;
+  await page.evaluate(() => {
+    const now = window.voicePeer.elapsed();
+    window.voicePeer.caption('input', 'Late fragment', now, now + 20);
+    window.voicePeer.speak(0.4);
+  });
   await expect
-    .poll(async () => (await peer()).received, { timeout: 12500 })
+    .poll(async () => (await peer()).received, { timeout: 3000 })
     .toBeLessThan(0.001);
+  await expect(page.getByRole('listitem')).toHaveCount(0);
+  await page.evaluate(() => window.voicePeer.speak(0));
   gate.resolve();
   await expect(page.getByRole('alert')).toHaveText(
-    chat.liveVoiceErrors.restart_limit,
+    chat.liveVoiceErrors.restartLimit,
   );
   await expect(mute).toBeEnabled();
   await expect.poll(async () => (await peer()).received).toBeGreaterThan(0.02);
   await expect(page.getByRole('textbox')).toHaveValue(longQuestion);
   await end.click();
+});
+
+test('GPT rechecks a paused call after mic denial and keeps typed replies audible', async ({
+  page,
+}) => {
+  const { account, start, end } = await prepareGpt(page);
+  await sendTyped(page, 'Starting');
+  await expect(page.getByRole('textbox')).toHaveValue('');
+  await setHidden(page, true);
+  await setHidden(page, false);
+  await page.evaluate(() => {
+    navigator.mediaDevices.getUserMedia = async () => {
+      throw new DOMException('Denied', 'NotAllowedError');
+    };
+  });
+  await start.click();
+  await expect(page.getByRole('alert')).toContainText(
+    chat.liveVoiceMicrophoneOptional,
+    { timeout: 2500 },
+  );
+  await sendTyped(page, 'Typing again');
+  await expect(page.getByRole('textbox')).toHaveValue('');
+  await speakAnswer(page, 'I can hear you.');
+  expect(account.sessions).toBe(1);
+  expect(account.ended).toEqual([]);
+  await end.click();
+});
+
+test('GPT hiding the tab while permission is pending cancels capture and keeps the session', async ({
+  page,
+}) => {
+  const { account, start, end } = await prepareGpt(page);
+  await sendTyped(page, 'No mic');
+  await expect(page.getByRole('textbox')).toHaveValue('');
+  await page.evaluate(() => {
+    navigator.mediaDevices.getUserMedia = async () => {
+      document.title = 'Waiting for permission';
+      return new Promise<MediaStream>(() => {});
+    };
+  });
+  await start.click();
+  await expect(page).toHaveTitle('Waiting for permission');
+  await setHidden(page, true);
+  await setHidden(page, false);
+  await sendTyped(page, 'Still here');
+  await expect(page.getByRole('textbox')).toHaveValue('', { timeout: 3500 });
+  await speakAnswer(page, 'Keep going.');
+  expect(account.sessions).toBe(1);
+  expect(account.ended).toEqual([]);
+  await end.click();
+});
+
+test('GPT hiding during a refused replacement keeps ownership and the draft paused', async ({
+  page,
+}) => {
+  const { account, peer, end } = await openGpt(page);
+  const gate = Promise.withResolvers<void>();
+  account.rejectRestart = true;
+  account.replacementGate = gate.promise;
+  const starting = page.waitForRequest('**/session');
+  await sendTyped(page, longQuestion);
+  await starting;
+  await setHidden(page, true);
+  gate.resolve();
+  await expect(page.getByRole('alert')).toContainText(
+    chat.liveVoiceErrors.restartLimit,
+    { timeout: 3000 },
+  );
+  await setHidden(page, false);
+  await expect(page.getByRole('textbox')).toHaveValue(longQuestion);
+  expect(account.ended).toEqual([]);
+  await expect.poll(async () => (await peer()).received).toBeLessThan(0.001);
+  await sendTyped(page, 'Shorter');
+  await expect(page.getByRole('textbox')).toHaveValue('');
+  expect(account.sessions).toBe(1);
+  await end.click();
+});
+
+test('GPT records late receipts for paused and superseded updates without touching the current draft', async ({
+  page,
+}) => {
+  const { end } = await prepareGpt(page);
+  for (const text of ['first', 'second', 'third']) {
+    await sendTyped(page, text);
+    await expect(page.getByRole('textbox')).toHaveValue('');
+  }
+  await page.waitForFunction(() => window.voicePeer.updates().length === 2);
+  await page.getByRole('textbox').fill('My edits');
+  await setHidden(page, true);
+  await page.evaluate(() => {
+    const [old, latest] = window.voicePeer.updates();
+    for (let n = 0; n < 2; n++) {
+      window.voicePeer.emit({
+        type: 'error',
+        error: { client_event_id: old.event_id },
+      });
+      window.voicePeer.emit({
+        type: 'session.thinking.appended',
+        client_event_id: latest.event_id,
+      });
+    }
+  });
+  await expect
+    .poll(
+      async () =>
+        (await typedEvents(page)).filter(e => e.name.endsWith('delivery')),
+      { timeout: 2200 },
+    )
+    .toEqual([
+      typedEvent('text_delivery', { outcome: 'rejected' }),
+      typedEvent('text_delivery', { outcome: 'accepted' }),
+    ]);
+  await setHidden(page, false);
+  await expect(page.getByRole('textbox')).toHaveValue('My edits');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  expect(
+    (await typedEvents(page)).filter(e => e.name.endsWith('_reply')),
+  ).toEqual(Array(3).fill(typedEvent('text_reply', { outcome: 'cancelled' })));
+  await sendTyped(page, 'Fourth');
+  await expect(page.getByRole('textbox')).toHaveValue('');
+  await end.click();
+});
+
+test('GPT ending a pending replacement counts one cancellation', async ({
+  page,
+}) => {
+  const { account, end } = await openGpt(page);
+  const gate = Promise.withResolvers<void>();
+  account.replacementGate = gate.promise;
+  account.rejectRestart = true;
+  const starting = page.waitForRequest('**/session');
+  await sendTyped(page, longQuestion);
+  await starting;
+  await end.click();
+  gate.resolve();
+  await expect
+    .poll(() => typedEvents(page))
+    .toEqual([
+      typedEvent('restart_attempt', {}),
+      typedEvent('restart_result', { outcome: 'cancelled' }),
+    ]);
+  await expect(page.getByRole('textbox')).toHaveValue(longQuestion);
+});
+
+test('GPT preview supports typed replies without learner analytics', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.assign(window, { voicePreview: true });
+  });
+  const { end } = await prepareGpt(page);
+  await sendTyped(page, 'Preview input');
+  await expect(page.getByRole('textbox')).toHaveValue('');
+  await speakAnswer(page, 'Preview answer.');
+  await end.click();
+  expect(await typedEvents(page)).toEqual([]);
+});
+
+test('GPT retires a lost handover by request ID before a manual fresh Send', async ({
+  page,
+}) => {
+  const { account, end } = await openGpt(page);
+  let lostRequest = '';
+  let probes = 0;
+  await page.route('**/session', async route => {
+    const body = route.request().postDataJSON();
+    if (body.operation === 'replace') {
+      account.starts.push(body);
+      account.sessions++;
+      lostRequest = body.request_bid;
+      return route.abort('connectionreset');
+    }
+    if (body.operation === 'status') {
+      expect(body.request_bid).toBe(lostRequest);
+      expect(JSON.stringify(body)).not.toMatch(
+        /apple|webrtc_offer|visible_messages/,
+      );
+      probes++;
+      return route.fulfill({
+        json: {
+          operation_status: probes === 1 ? 'pending' : 'issued',
+          retry_after_ms: 100,
+          request_bid: lostRequest,
+          session_bid: 'session-2',
+          admission_revision: 'revision-2',
+          ownership_current: true,
+        },
+      });
+    }
+    await route.fallback();
+  });
+  await page.route('**/session-1/heartbeat', route =>
+    lostRequest
+      ? route.fulfill({
+          json: {
+            operation_status: 'rejected',
+            error_code: 'ownership_conflict',
+          },
+        })
+      : route.fallback(),
+  );
+  await sendTyped(page, longQuestion);
+  await expect.poll(() => account.ended.length, { timeout: 4500 }).toBe(2);
+  expect(probes).toBe(2);
+  await expect(page.getByRole('textbox')).toHaveValue(longQuestion);
+  await page
+    .getByRole('button', { name: chat.liveVoiceSend, exact: true })
+    .click();
+  await expect(page.getByRole('textbox')).toHaveValue('');
+  expect(account.starts.map(s => s.operation)).toEqual([
+    'create',
+    'replace',
+    'create',
+  ]);
+  await speakAnswer(page, 'Here is the answer.');
+  await end.click();
+});
+
+test('GPT finishing a replacement in the background keeps both directions paused', async ({
+  page,
+}) => {
+  const { account, end, peer, audio } = await openGpt(page);
+  const gate = Promise.withResolvers<void>();
+  account.replacementGate = gate.promise;
+  const starting = page.waitForRequest('**/session');
+  await sendTyped(page, longQuestion);
+  await starting;
+  await setHidden(page, true);
+  gate.resolve();
+  await expect(page.getByRole('textbox')).toHaveValue('', { timeout: 4000 });
+  await setHidden(page, false);
+  await page.evaluate(() => window.voicePeer.speak(0.4));
+  await page.waitForFunction(() => window.voicePeer.elapsed() > 500);
+  expect((await audio()).rms).toBeLessThan(0.001);
+  expect((await peer()).received).toBeLessThan(0.001);
+  await page.evaluate(() => window.voicePeer.speak(0));
+  await sendTyped(page, 'Follow up');
+  await expect(page.getByRole('textbox')).toHaveValue('');
+  expect(account.sessions).toBe(2);
+  expect(account.registrations).toEqual(['session-2']);
+  await end.click();
+});
+
+test('GPT classroom excludes typed entry and all typed events', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.assign(window, { voiceClassroom: true });
+  });
+  const { account } = await prepareGpt(page);
+  await sendTyped(page, 'Classroom');
+  await expect(page.getByRole('textbox')).toHaveValue('Classroom');
+  expect(account.sessions).toBe(0);
+  expect(await typedEvents(page)).toEqual([]);
 });
