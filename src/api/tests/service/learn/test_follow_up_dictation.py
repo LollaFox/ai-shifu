@@ -1,7 +1,11 @@
 """Exercise follow-up dictation separately from a live conversation."""
 
 import io
+import os
+import shutil
+import subprocess
 import wave
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -58,6 +62,8 @@ def upload(
     pcm: bytes = PCM,
     mime: str = "audio/pcm",
     origin: str = "http://localhost",
+    host: str = "localhost",
+    proto: str = "http",
     **fields: object,
 ) -> HTTPResponse:
     data = {
@@ -65,7 +71,11 @@ def upload(
         "file": (io.BytesIO(pcm), "input.pcm", mime),
         **fields,
     }
-    return client.post(URL, data=data, headers={"Origin": origin})
+    return client.post(
+        URL,
+        data=data,
+        headers={"Origin": origin, "Host": host, "X-Forwarded-Proto": proto},
+    )
 
 
 def test_transcription_is_private_and_independent_of_voice_chat(
@@ -158,26 +168,91 @@ def test_no_paid_request_on_rejection(
     send.assert_not_called()
 
 
-def test_gateway_preserves_origin_port_and_rejects_another_port(
-    setup: RouteSetup,
-) -> None:
+def test_route_checks_the_port_even_without_a_gateway(setup: RouteSetup) -> None:
     client, _, send = setup
-    origin = "http://localhost:8080"
-
-    def submit(request_origin: str) -> HTTPResponse:
-        return client.post(
-            URL,
-            base_url=origin,
-            headers={"Origin": request_origin, "X-Forwarded-Proto": "http"},
-            data={
-                "anchor_element_bid": "block",
-                "file": (io.BytesIO(PCM), "input.pcm", "audio/pcm"),
-            },
-        )
-
-    assert submit(origin).get_json()["data"]["text"] == "A question?"
+    host = "localhost:8080"
+    assert (
+        upload(client, host=host, origin=f"http://{host}").get_json()["data"]["text"]
+        == "A question?"
+    )
     with pytest.raises(AppError):
-        submit("http://localhost:8081")
+        upload(client, host=host, origin="http://localhost:8081")
+    send.assert_called_once()
+
+
+@pytest.mark.parametrize("config_name", ["nginx.conf", "nginx.dev.conf"])
+def test_dictation_through_nginx(setup: RouteSetup, config_name: str) -> None:
+    """Exercise the shipped gateway with a remapped browser port, then the route."""
+    client, _, send = setup
+    docker = shutil.which("docker")
+    if not docker:
+        pytest.skip("Docker is required for the Nginx integration test")
+    if (
+        not os.getenv("CI")
+        and subprocess.run(
+            [docker, "image", "inspect", "nginx:latest"],
+            check=False,
+            capture_output=True,
+            timeout=10,
+        ).returncode
+    ):
+        pytest.skip("Start Docker and pull nginx:latest to run the gateway test")
+
+    # Both proxy and upstream run on container loopback. The upstream echoes
+    # the actual forwarded headers so Flask can check them without exposing a
+    # test server on the host or giving the container access to the network.
+    gateway = Path(__file__).resolve().parents[5] / "docker" / config_name
+    probe = r"""
+cat > /tmp/gateway.conf
+cat > /etc/nginx/conf.d/echo.conf <<'EOF'
+server {
+    listen 5800;
+    location / { return 200 "$http_host $http_origin $http_x_forwarded_proto\n"; }
+}
+EOF
+nginx -c /tmp/gateway.conf >&2
+for origin in http://localhost:18080 http://localhost:18081; do
+    curl -fsS --max-time 5 -H "Host: localhost:18080" -H "Origin: $origin" \
+        -X POST "http://127.0.0.1:8080$1"
+done
+"""
+    result = subprocess.run(
+        [
+            docker,
+            "run",
+            "--rm",
+            "-i",
+            "--network=none",
+            "--add-host=ai-shifu-api:127.0.0.1",
+            "--add-host=ai-shifu-web:127.0.0.1",
+            "--add-host=ai-shifu-api-dev:127.0.0.1",
+            "--add-host=ai-shifu-web-dev:127.0.0.1",
+            "--entrypoint=sh",
+            "nginx:latest",
+            "-ec",
+            probe,
+            "probe",
+            URL,
+        ],
+        input=gateway.read_text(encoding="utf-8"),
+        stdout=subprocess.PIPE,
+        text=True,
+        check=True,
+        timeout=90,
+    )
+    matching, mismatching = result.stdout.splitlines()
+
+    def submit(forwarded: str, expected_origin: str) -> HTTPResponse:
+        host, origin, proto = forwarded.split()
+        assert host == "localhost:18080"
+        assert origin == expected_origin
+        assert proto == "http"
+        return upload(client, host=host, origin=origin, proto=proto)
+
+    accepted = submit(matching, "http://localhost:18080")
+    assert accepted.get_json()["data"]["text"] == "A question?"
+    with pytest.raises(AppError):
+        submit(mismatching, "http://localhost:18081")
     send.assert_called_once()
 
 

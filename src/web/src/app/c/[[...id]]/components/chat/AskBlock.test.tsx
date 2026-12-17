@@ -981,7 +981,8 @@ describe('AskBlock', () => {
       expect(screen.getByLabelText(start)).toBeEnabled();
     });
 
-    it('waits for the teacher and session setup, then allows a typed follow-up with the mic off', () => {
+    it('waits for the teacher and session setup, then allows a typed follow-up with the mic off', async () => {
+      const user = userEvent.setup();
       const live = mockLiveVoiceController({
         open: true,
         anchorElementBid: 'element-1',
@@ -1001,6 +1002,19 @@ describe('AskBlock', () => {
       }
       view.rerender(composer('listening'));
       expect(screen.getByLabelText(start)).toBeEnabled();
+
+      const question = 'Why does ice float?';
+      await act(async () => user.type(screen.getByRole('textbox'), question));
+      await act(async () =>
+        user.click(screen.getByRole('button', { name: send })),
+      );
+      expect(live.sendText).toHaveBeenCalledTimes(1);
+      expect(live.sendText).toHaveBeenCalledWith(
+        { anchorElementBid: 'element-1', surface: 'read_content' },
+        question,
+        'button',
+      );
+      expect(live.startMicrophone).not.toHaveBeenCalled();
       expect(mockPermission).not.toHaveBeenCalled();
     });
 
