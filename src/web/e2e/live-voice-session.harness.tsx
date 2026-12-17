@@ -1,4 +1,6 @@
 import { useEffect } from 'react';
+import { useLearnerImages } from '@/hooks/use-learner-images';
+import { prepareGeminiImage } from '@/components/live-follow-up/gemini-live-image';
 import { createRoot } from 'react-dom/client';
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
@@ -61,11 +63,19 @@ function Composer() {
     learningMode: 'read',
     sessionScope: 'read',
   });
+  const { imageInput } = useLearnerImages(
+    'lesson',
+    'gemini_live',
+    false,
+    [],
+    prepareGeminiImage,
+  );
   const { prepare } = controller;
   useEffect(() => prepare(), [prepare]);
   return (
     <LiveVoiceFollowUpInput
       controller={controller}
+      imageInput={imageInput}
       target={{ anchorElementBid: 'anchor', surface: 'read_content' }}
       value=''
       onChange={() => {}}

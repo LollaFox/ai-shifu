@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import type { LearnerImageAttachment } from '@/hooks/use-learner-images';
+import { composeLearnerImages } from '@/lib/learner-images';
 import { useTracking } from '@/hooks/use-tracking';
 import useExclusiveAudio from '@/hooks/use-exclusive-audio';
 import {
@@ -196,6 +198,7 @@ export type LiveVoiceFollowUpViewState = {
 };
 
 export type LiveVoiceFollowUpController = LiveVoiceFollowUpViewState & {
+  liveProvider?: 'google' | 'openai';
   readiness: LiveReadinessState;
   prepare: () => void;
   readVoiceLevel: () => number;
@@ -206,6 +209,7 @@ export type LiveVoiceFollowUpController = LiveVoiceFollowUpViewState & {
     target: StartTarget,
     text: string,
     method: 'keyboard' | 'button',
+    images?: LearnerImageAttachment[],
   ) => Promise<boolean>;
   retry: () => void;
   toggleMuted: () => void;
@@ -381,6 +385,7 @@ export const useLiveVoiceFollowUp = ({
   const retryFinalizationRef = useRef<(() => Promise<boolean>) | null>(null);
   const pendingTextRef = useRef<{
     text: string;
+    images: LearnerImageAttachment[];
     resolve: (sent: boolean) => void;
   } | null>(null);
   const textTransitionRef = useRef(false);
@@ -2307,13 +2312,33 @@ export const useLiveVoiceFollowUp = ({
     )
       return;
     const websocket = websocketRef.current;
+    // Keep the question and its images in one ordered user turn. Only the
+    // stored markers enter the transcript, never the inline image bytes.
+    const { text, images } = pending;
+    const payload = images.length
+      ? {
+          clientContent: {
+            turns: [
+              {
+                role: 'user',
+                parts: [
+                  ...images.map(({ inlineData }) => ({ inlineData })),
+                  ...(text ? [{ text }] : []),
+                ],
+              },
+            ],
+            turnComplete: true,
+          },
+        }
+      : { realtimeInput: { text } };
     if (
       !websocket ||
+      (images.length &&
+        !String(sessionRef.current?.setup.setup.model).startsWith(
+          'models/gemini-',
+        )) ||
       websocket.bufferedAmount > MAX_BUFFERED_INPUT_AUDIO_BYTES ||
-      !sendWebSocketPayload(
-        websocket,
-        JSON.stringify({ realtimeInput: { text: pending.text } }),
-      )
+      !sendWebSocketPayload(websocket, JSON.stringify(payload))
     ) {
       finishAttempt({
         reason: 'connection_error',
@@ -2325,7 +2350,12 @@ export const useLiveVoiceFollowUp = ({
       return;
     }
     // WebSocket send is synchronous; register before any provider message can run.
-    const submitted = accumulator.submitText(pending.text);
+    const submitted = accumulator.submitText(
+      composeLearnerImages(
+        text,
+        images.map(image => image.url),
+      ),
+    );
     pendingTextRef.current = null;
     if (!submitted) {
       pending.resolve(false);
@@ -2355,11 +2385,16 @@ export const useLiveVoiceFollowUp = ({
   flushPendingTextRef.current = flushPendingText;
 
   const sendText = useCallback(
-    (target: StartTarget, text: string, method: 'keyboard' | 'button') => {
+    (
+      target: StartTarget,
+      text: string,
+      method: 'keyboard' | 'button',
+      images: LearnerImageAttachment[] = [],
+    ) => {
       const question = text.trim();
       // Bound the typed part of the existing 60 KiB finalization report.
       if (
-        !question ||
+        (!question && !images.length) ||
         question.length > 8000 ||
         (textTransitionRef.current &&
           attemptRef.current?.anchorElementBid ===
@@ -2382,10 +2417,11 @@ export const useLiveVoiceFollowUp = ({
             ...attempt,
             submissionMethod: method,
             interrupted,
+            hasImages: images.length > 0,
           }),
         );
       return new Promise<boolean>(resolve => {
-        pendingTextRef.current = { text: question, resolve };
+        pendingTextRef.current = { text: question, images, resolve };
         flushPendingText();
       });
     },
@@ -2532,6 +2568,7 @@ export const useLiveVoiceFollowUp = ({
   return {
     readVoiceLevel,
     ...viewState,
+    liveProvider: 'google',
     readiness: readiness.readiness,
     prepare: readiness.prepare,
     start,

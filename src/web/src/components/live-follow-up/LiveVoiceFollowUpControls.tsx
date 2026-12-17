@@ -3,6 +3,10 @@
 import { useEffect, useRef } from 'react';
 import { ArrowUp, AudioLines, Loader2, Mic, MicOff, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import {
+  MarkdownFlowInput,
+  type ImageInputOptions,
+} from 'markdown-flow-ui/renderer';
 import { Textarea } from '@/components/ui/Textarea';
 import styles from './LiveVoiceFollowUpControls.module.scss';
 import { cn } from '@/lib/utils';
@@ -23,6 +27,8 @@ type LiveVoiceInputProps = LiveVoiceControlsProps & {
   onSend: (method: 'keyboard' | 'button') => void;
   mobile: boolean;
   dictateButton?: React.ReactNode;
+  imageInput?: ImageInputOptions;
+  locale?: React.ComponentProps<typeof MarkdownFlowInput>['locale'];
 };
 
 const breathAt = (now: number, periodMs: number) =>
@@ -82,13 +88,16 @@ export const LiveVoiceFollowUpInput = ({
   onSend,
   mobile,
   dictateButton,
+  imageInput,
+  locale,
 }: LiveVoiceInputProps) => {
   const { t } = useTranslation();
   const ownsTarget = controller.anchorElementBid === target.anchorElementBid;
   const ready =
     controller.readiness === 'ready' ||
     (ownsTarget && controller.state !== 'ended');
-  const hasText = !!value.trim();
+  const upload = controller.liveProvider === 'google' ? imageInput : undefined;
+  const hasDraft = !!value.trim() || !!upload?.images.length;
   const inVoice =
     ownsTarget &&
     controller.open &&
@@ -108,8 +117,13 @@ export const LiveVoiceFollowUpInput = ({
       (controller.retryAvailableAt !== null ||
         controller.state === 'reconnecting')
     );
-  const canSend = hasText && ready && !textPending;
-  const action = hasText || !ready ? 'send' : inVoice ? 'stop' : 'start';
+  const canSend = hasDraft && ready && !textPending && !upload?.uploading;
+  const action =
+    hasDraft || upload?.uploading || !ready
+      ? 'send'
+      : inVoice
+        ? 'stop'
+        : 'start';
   const active = action === 'stop' && !pending;
   const ringRef = useVoiceRing(active, controller.readVoiceLevel);
   const busy = action === 'send' ? textPending : pending;
@@ -121,29 +135,52 @@ export const LiveVoiceFollowUpInput = ({
         : t('module.chat.liveVoiceStartMicrophone');
 
   return (
-    <div className={styles.composer}>
-      <Textarea
-        minRows={1}
-        disabled={!ready}
-        aria-label={t('module.chat.liveVoicePlaceholder')}
-        placeholder={t('module.chat.liveVoicePlaceholder')}
-        className={styles.draft}
-        value={value}
-        onChange={onChange}
-        onKeyDown={event => {
-          if (
-            mobile ||
-            event.key !== 'Enter' ||
-            event.shiftKey ||
-            event.nativeEvent.isComposing ||
-            event.keyCode === 229
-          )
-            return;
-          event.preventDefault();
-          // Keyboard submission never dispatches the context-sensitive action.
-          if (canSend) onSend('keyboard');
-        }}
-      />
+    <div className={cn(styles.composer, upload && styles.withImages)}>
+      {upload ? (
+        <MarkdownFlowInput
+          showImageInput
+          imageInput={{
+            ...upload,
+            disabled: pending || textPending || upload.disabled,
+            onSelect: files => {
+              if (inVoice) controller.stopMicrophone();
+              upload.onSelect?.(files);
+            },
+          }}
+          disabled={!ready}
+          locale={locale}
+          lang=''
+          placeholder={t('module.chat.liveVoicePlaceholder')}
+          value={value}
+          onChange={onChange}
+          sendShortcut={mobile ? 'none' : 'enter'}
+          onSend={() => canSend && onSend('keyboard')}
+          textareaClassName={styles.liveTextarea}
+        />
+      ) : (
+        <Textarea
+          minRows={1}
+          disabled={!ready}
+          aria-label={t('module.chat.liveVoicePlaceholder')}
+          placeholder={t('module.chat.liveVoicePlaceholder')}
+          className={styles.draft}
+          value={value}
+          onChange={onChange}
+          onKeyDown={event => {
+            if (
+              mobile ||
+              event.key !== 'Enter' ||
+              event.shiftKey ||
+              event.nativeEvent.isComposing ||
+              event.keyCode === 229
+            )
+              return;
+            event.preventDefault();
+            // Keyboard submission never dispatches the context-sensitive action.
+            if (canSend) onSend('keyboard');
+          }}
+        />
+      )}
       {!inVoice && !pending && dictateButton}
       {action === 'stop' && (
         <button

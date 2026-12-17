@@ -2,7 +2,7 @@
 title: Embedded Gemini Live Follow-Up Analytics
 status: implemented
 owner_surface: frontend
-last_reviewed: 2026-12-16
+last_reviewed: 2026-12-17
 canonical: true
 ---
 
@@ -152,7 +152,7 @@ with terminal cancellation events: closing before ready cannot prove abandonment
 | `learner_voice_follow_up_attempt`           | Once after discovery classifies accepted input, before minting; an earlier failure emits the attempt before its result | `connection_reason`                     |
 | `learner_voice_follow_up_result`            | Once per attempt: setup and playback ready, pre-connection failure, or cancellation                              | `connection_reason`, `outcome`, `error_code` |
 | `learner_voice_follow_up_session_end`       | Once per connected session after teardown and bounded local turn reconciliation, independent of HTTP persistence | `duration_ms`, `had_exchange`, `end_reason` |
-| `learner_voice_follow_up_text_submit`       | Once per locally accepted explicit text submit, before sending/queueing; not a delivery acknowledgement          | `submission_method`, `interrupted`          |
+| `learner_voice_follow_up_text_submit`       | Once per locally accepted composer submit, before sending or queueing                                            | `submission_method`, `interrupted`, optional `has_images`          |
 | `learner_voice_follow_up_microphone_result` | Once when an explicit on/off operation settles; editing/navigation may cancel a pending on operation             | `enabled`, `outcome`, `error_code`          |
 | `learner_voice_follow_up_mute_change`       | Once after each deliberate input-only mute or unmute                                                               | `muted`                                     |
 | `learner_voice_follow_up_pause`             | Once when an already connected session transitions from active to paused and capture/playback are stopped        | `reason`                                    |
@@ -203,6 +203,29 @@ no extra attempt, text-submit, or microphone result. History finalization must
 finish before minting. Failure keeps unsent input without automatic replay.
 Same-token pause/resume and the eligible population remain unchanged. Neither
 request IDs, ownership revisions, nor credential counts enter analytics.
+
+## Image questions (2026-12-17)
+
+Product owners can measure Gemini attachment reliability and adoption in
+daily UTC aggregates. Extend the [learner upload events](../exec-plans/active/learner-image-input.md)
+with the surface `gemini_live`. For each accepted file in an editable
+Gemini composer emit `learner_image_upload_started` with only that surface,
+then `learner_image_upload_finished` with the same surface and `outcome`
+of `success` or `failed` after upload and local preparation. Exclude invalid
+selections, duplicate requests while busy, preview, classroom and history.
+Compare successes with starts. Removal and retry do not rewrite prior events.
+
+Count accepted Gemini composer submissions containing images by filtering
+`learner_voice_follow_up_text_submit` for the optional boolean
+`has_images=true`. Include image-only questions. Emit once per accepted
+submission before queueing, regardless of file count. Keep the existing
+eligibility, base fields, method and interruption flag. Omit the flag on
+ordinary text. Exclude blocked sends, edits, removals and discards. This
+measures intent. The existing connection outcomes measure session health.
+Existing rows without the field remain comparable as text-only submissions.
+There is no backfill, per-upload join or change to GPT. Never collect image
+data, filenames, URLs, transcripts or raw errors. Tracking failures must
+leave uploads and sending functional.
 
 ## Complete feature-owned payload
 
@@ -269,7 +292,7 @@ All other fields are low-cardinality non-personal scalars:
   and renewal connection attempt/result events only.
 - `state=checking|warming|unavailable|ready` and boolean `initial` for readiness
   only; neither a retry countdown nor internal credential timing is collected.
-- `submission_method=keyboard|button`; `interrupted` is boolean.
+- `submission_method=keyboard|button` and `interrupted` is boolean. Only submissions with images include `has_images=true`.
 - `enabled` is the requested boolean microphone state.
 - `reason=panel_closed|page_hidden|audio_replaced|microphone_off` for pause events only.
 - `outcome=success|failed|cancelled`.

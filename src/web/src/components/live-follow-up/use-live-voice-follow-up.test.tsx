@@ -248,6 +248,8 @@ const Harness = ({
   sessionScope = learningMode,
   onTurnCommitted,
   onTextResult,
+  images,
+  question = 'Typed question',
 }: {
   shifuBid?: string;
   outlineBid?: string;
@@ -259,6 +261,8 @@ const Harness = ({
     typeof useLiveVoiceFollowUp
   >[0]['onTurnCommitted'];
   onTextResult?: (sent: boolean) => void;
+  images?: import('@/hooks/use-learner-images').LearnerImageAttachment[];
+  question?: string;
 }) => {
   const [transcripts, setTranscripts] = React.useState<LiveVoiceTranscript[]>(
     [],
@@ -317,8 +321,9 @@ const Harness = ({
                 anchorElementBid,
                 surface: previewMode ? 'teacher_preview' : 'read_content',
               },
-              'Typed question',
+              question,
               'keyboard',
+              images,
             )
             .then(sent => onTextResult?.(sent));
         }}
@@ -459,6 +464,107 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
       }),
     );
   };
+
+  const image = {
+    url: '/learner-images/private.png',
+    inlineData: { mimeType: 'image/jpeg', data: 'private-pixels' },
+  };
+  it.each(['Typed question', ''])(
+    'sends one Gemini image turn with optional text "%s" and stores only references',
+    async question => {
+      const onTextResult = jest.fn();
+      mockTrackEvent.mockRejectedValue(new Error('tracking unavailable'));
+      render(
+        <Harness
+          question={question}
+          images={[image]}
+          onTextResult={onTextResult}
+        />,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'text' }));
+      fireEvent.click(screen.getByRole('button', { name: 'text' }));
+      await waitFor(() => expect(mockSockets).toHaveLength(1));
+      act(() => mockSockets[0].open());
+      expect(JSON.stringify(mockSockets[0].send.mock.calls)).not.toContain(
+        'private-pixels',
+      );
+      await makeReady();
+      await waitFor(() => expect(onTextResult).toHaveBeenCalledWith(true));
+      const parts = [
+        { inlineData: image.inlineData },
+        ...(question ? [{ text: question }] : []),
+      ];
+      const payloads = mockSockets[0].send.mock.calls.map(([s]) =>
+        JSON.parse(s),
+      );
+      expect(payloads.slice(1)).toEqual([
+        sessionResponse().history,
+        {
+          clientContent: {
+            turns: [{ role: 'user', parts }],
+            turnComplete: true,
+          },
+        },
+      ]);
+      expect(JSON.stringify(payloads)).not.toContain(image.url);
+      expect(mockRequestMicrophone).not.toHaveBeenCalled();
+      const transcript = JSON.parse(
+        screen.getByTestId('transcripts').textContent!,
+      );
+      expect(transcript).toEqual([
+        expect.objectContaining({
+          role: 'user',
+          text: [question, '![learner-image](' + image.url + ')']
+            .filter(Boolean)
+            .join('\n\n'),
+        }),
+      ]);
+      expect(
+        mockTrackEvent.mock.calls.filter(
+          ([name]) => name === 'learner_voice_follow_up_text_submit',
+        ),
+      ).toEqual([
+        [
+          'learner_voice_follow_up_text_submit',
+          {
+            shifu_bid: 'course-1',
+            outline_bid: 'lesson-1',
+            learning_mode: 'read',
+            surface: 'read_content',
+            submission_method: 'keyboard',
+            interrupted: false,
+            has_images: true,
+          },
+        ],
+      ]);
+      expect(JSON.stringify(mockTrackEvent.mock.calls)).not.toMatch(
+        /private|Typed question|pixels|image\/jpeg/,
+      );
+    },
+  );
+
+  it('refuses to send image bytes on a session for another model', async () => {
+    const onTextResult = jest.fn();
+    mockCreateSession.mockResolvedValueOnce({
+      ...sessionResponse(),
+      setup: { setup: { model: 'gpt-realtime' } },
+    });
+    render(
+      <Harness
+        images={[image]}
+        onTextResult={onTextResult}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'text' }));
+    await waitFor(() => expect(mockSockets).toHaveLength(1));
+    act(() => mockSockets[0].open());
+    act(() => mockSockets[0].message(serverEvent({ setupComplete: true })));
+    await waitFor(() => expect(onTextResult).toHaveBeenCalledWith(false));
+    expect(JSON.stringify(mockSockets[0].send.mock.calls)).not.toMatch(
+      /private|Typed question/,
+    );
+    expect(screen.getByTestId('transcripts')).toHaveTextContent('[]');
+  });
 
   it('starts a fresh page via owner discovery without microphone permission for keyboard', async () => {
     enableTakeover();

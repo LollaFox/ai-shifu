@@ -41,6 +41,7 @@ import {
   showCreditInsufficientToast,
 } from '@/lib/credit-insufficient-toast';
 import { useTracking } from '@/hooks/use-tracking';
+import { prepareGeminiImage } from '@/components/live-follow-up/gemini-live-image';
 import { useLearnerImages } from '@/hooks/use-learner-images';
 import { composeLearnerImages, splitLearnerImages } from '@/lib/learner-images';
 import { LearnerImagePreview } from '@/components/chat/LearnerImagePreview';
@@ -105,6 +106,7 @@ export default function AskBlock({
 }: AskBlockProps) {
   const { t, i18n } = useTranslation();
   const isLive = followUpMode === 'live_voice';
+  const geminiImages = isLive && liveVoice?.liveProvider === 'google';
   const liveTarget: LiveVoiceFollowUpTarget = {
     anchorElementBid: element_bid,
     surface: preview_mode ? 'teacher_preview' : liveVoiceSurface,
@@ -150,13 +152,16 @@ export default function AskBlock({
   const [inputValue, setInputValue] = useState('');
   const {
     images: attachedImages,
+    attachments,
     setImages: setAttachedImages,
     uploading: imagesUploading,
     imageInput,
   } = useLearnerImages(
     `${outline_bid}:${element_bid}`,
-    'follow_up',
+    geminiImages ? 'gemini_live' : 'follow_up',
     preview_mode,
+    [],
+    geminiImages ? prepareGeminiImage : undefined,
   );
   const sseRef = useRef<any>(null);
   const currentContentRef = useRef<string>('');
@@ -311,7 +316,14 @@ export default function AskBlock({
     if (imagesUploading) return;
     if (followUpMode === 'disabled') return;
     if (isLive) {
-      if (!question || !liveVoice || liveSubmissionRef.current) return;
+      const withImages = geminiImages && attachedImages.length > 0;
+      if (
+        (!question && !withImages) ||
+        (withImages && attachments.length !== attachedImages.length) ||
+        !liveVoice ||
+        liveSubmissionRef.current
+      )
+        return;
       if (question.length > 8000) {
         toast({
           'data-failure-category': 'input',
@@ -323,15 +335,19 @@ export default function AskBlock({
       liveSubmissionRef.current = true;
       setShowMobileDialog(true);
       try {
-        const sent = await liveVoice.sendText(
-          {
-            anchorElementBid: element_bid,
-            surface: preview_mode ? 'teacher_preview' : liveVoiceSurface,
-          },
-          question,
-          submissionMethod,
-        );
+        const sent = withImages
+          ? await liveVoice.sendText(
+              liveTarget,
+              question,
+              submissionMethod,
+              attachments,
+            )
+          : await liveVoice.sendText(liveTarget, question, submissionMethod);
         if (sent) {
+          if (withImages)
+            setAttachedImages(current =>
+              current === attachedImages ? [] : current,
+            );
           setInputValue(current =>
             current.trim() === question ? '' : current,
           );
@@ -964,6 +980,8 @@ export default function AskBlock({
               controller={liveVoice}
               target={liveTarget}
               dictateButton={dictateButton}
+              imageInput={geminiImages ? imageInput : undefined}
+              locale={markdownFlowLocale}
               value={inputValue}
               onChange={handleInputChange}
               onSend={method => {

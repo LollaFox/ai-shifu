@@ -33,6 +33,44 @@
   }
 }
 
+// Restore the shared input and its image controls. Reserve the two Live
+// slots at the end of the row, including when thumbnails wrap above it.
+.withImages {
+  position: relative;
+
+  > :global(.input-container) {
+    width: 100%;
+    min-width: 0;
+    border: 0;
+    border-radius: inherit;
+    box-shadow: none;
+  }
+
+  .liveTextarea {
+    min-width: 0;
+    min-height: 32px;
+    padding-block: 6px;
+    padding-inline-start: 12px;
+    line-height: 20px;
+    padding-inline-end: 40px !important;
+
+    // Keep the original Send slot for the context-sensitive action.
+    ~ button[data-size='icon-sm'] {
+      visibility: hidden;
+    }
+  }
+
+  > button {
+    position: absolute;
+    inset-block-end: 0;
+    inset-inline-end: 38px;
+  }
+
+  > .action {
+    inset-inline-end: 0;
+  }
+}
+
 .microphone {
   display: grid;
   place-items: center;

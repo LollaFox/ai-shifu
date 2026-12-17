@@ -108,6 +108,7 @@ Active and completed ExecPlans live here. The structure and required sections ar
 - [Frontend structure and file naming](./completed/frontend-structure-naming.md)
 - [Frontend Unused Function Cleanup Stack](./completed/frontend-unused-function-stack.md)
 - [Gemini 3.8 TTS migration](./completed/gemini-3-8-tts.md)
+- [Image questions in Gemini Live](./completed/gemini-live-images.md)
 - [Gemini TTS Provider](./completed/gemini-tts.md)
 - [Generated-slide timeline delivery](./completed/generated-slide-timeline.md)
 - [Publish repository Docker images to GHCR](./completed/ghcr-image-publication.md)

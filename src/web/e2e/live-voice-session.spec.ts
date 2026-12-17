@@ -3,6 +3,8 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { expect, test, type WebSocketRoute } from '@playwright/test';
 import { build } from 'esbuild';
+import tailwind from '@tailwindcss/postcss';
+import postcss from 'postcss';
 import { compile } from 'sass';
 import chat from '../../i18n/en-US/modules/chat.json';
 import type { LiveFollowUpSession } from '@/lib/live-voice-follow-up';
@@ -30,7 +32,8 @@ async function bundleComposer() {
     bundle: true,
     write: false,
     jsx: 'automatic',
-    define: { 'process.env.NODE_ENV': '"production"' },
+    // Match the browser environment when bundling the shared learner input.
+    define: { 'process.env.NODE_ENV': '"production"', 'process.env': '{}' },
     plugins: [
       {
         name: 'live-composer',
@@ -38,6 +41,11 @@ async function bundleComposer() {
           builder.onLoad({ filter: /\.module\.scss$/ }, ({ path }) => ({
             loader: 'local-css',
             contents: compile(path).css,
+          }));
+          builder.onLoad({ filter: /\/api\/learning\.ts$/ }, () => ({
+            contents: `export async function uploadLearnerImage(file) {
+              return URL.createObjectURL(file)
+            }`,
           }));
           // Keep the Live request builders, excluding application login and stores.
           builder.onLoad({ filter: /\/lib\/request\.ts$/ }, () => ({
@@ -90,6 +98,63 @@ function teacherAudio(amplitude: number) {
     }),
   );
 }
+
+test('Gemini prepares a selected PNG and restores the empty voice composer on removal', async ({
+  page,
+}) => {
+  const address = server.address();
+  if (!address || typeof address === 'string')
+    throw new Error('Missing test server');
+  await page.route('**/readiness', route =>
+    route.fulfill({ json: { status: 'ready' } }),
+  );
+  await page.goto('http://127.0.0.1:' + address.port);
+  const globals = 'src/app/globals.css';
+  const utilities = await postcss([tailwind()]).process(
+    readFileSync(globals, 'utf8'),
+    { from: globals },
+  );
+  await page.addStyleTag({ content: utilities.css });
+  await page.addStyleTag({
+    path: require.resolve('markdown-flow-ui/dist/markdown-flow-ui.css'),
+  });
+  for (const file of await bundleComposer()) {
+    if (file.path.endsWith('.css'))
+      await page.addStyleTag({ content: file.text });
+    else await page.addScriptTag({ content: file.text });
+  }
+  const add = page.getByRole('button', { name: 'Add image' });
+  const start = page.getByRole('button', {
+    name: chat.liveVoiceStartMicrophone,
+  });
+  await expect(start).toBeEnabled();
+  const frame = start.locator('..');
+  const bounds = (await frame.boundingBox())!;
+  const draft = (await page.getByRole('textbox').boundingBox())!;
+  expect(bounds.height).toBe(34);
+  expect(draft.height).toBe(32);
+  expect(draft.width).toBeGreaterThan(bounds.width - 100);
+  await expect(
+    page.getByRole('button', { name: chat.liveVoiceSend }),
+  ).toHaveCount(0);
+  const picker = page.waitForEvent('filechooser');
+  await add.click();
+  const chooser = await picker;
+  await chooser.setFiles({
+    name: 'diagram.png',
+    mimeType: 'image/png',
+    buffer: await page.screenshot(),
+  });
+  await expect(
+    page.getByRole('img', { name: chat.attachedImage }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: chat.liveVoiceSend }),
+  ).toBeEnabled();
+  await page.getByRole('button', { name: 'Remove image 1' }).click();
+  await expect(start).toBeEnabled();
+  expect(await frame.boundingBox()).toEqual(bounds);
+});
 
 for (const endMuted of [true, false]) {
   test(`Live keeps the teacher audible on mute and ends with X while ${endMuted ? 'muted' : 'unmuted'}`, async ({
