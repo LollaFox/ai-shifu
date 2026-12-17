@@ -739,6 +739,7 @@ def test_live_payload_round_trip_rejects_invalid_metadata_types() -> None:
     )
     restored = _deserialize_payload(_serialize_payload(payload))
     assert restored.interaction_mode == "live_voice"
+    assert restored.live_provider is None
     assert restored.live_session_bid == "session"
     assert restored.live_turn_index == 0
     assert restored.interrupted is False

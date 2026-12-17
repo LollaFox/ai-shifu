@@ -32,6 +32,7 @@ from .live_follow_up_capacity import (
     _require_redis,
     default_live_follow_up_worker_id,
 )
+from .live_follow_up_config import LIVE_FOLLOW_UP_SESSION_SECONDS
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -48,7 +49,7 @@ local generation = string.match(server, 'run_id:([^\r\n]+)')
 if not generation then return rejected('admission_unavailable') end
 local marker = read(accounting_key)
 if not marker or marker.generation ~= generation then
-    marker = {generation=generation, safe_after_ms=now + 900000}
+    marker = {generation=generation, safe_after_ms=now + args.session_ms}
     redis.call('SET', accounting_key, cjson.encode(marker))
 end
 if marker.safe_after_ms > now then return rejected('admission_unavailable', marker.safe_after_ms-now) end
@@ -263,7 +264,7 @@ if legacy_lease and not redis.call('ZSCORE', KEYS[3], legacy_lease) then
 end
 if delay > 0 then return rejected('capacity_exceeded', delay, capacity_scopes) end
 
-local expiry = now + 900000
+local expiry = now + args.session_ms
 op = {request_bid=args.request_bid, session_bid=args.session_bid,
     admission_revision=args.admission_revision, operation_status='pending',
     target=args.target, identity=args.identity, lease_id=args.lease_id,
@@ -402,6 +403,7 @@ def _run(
 ) -> dict[str, object]:
     args = {
         "action": action,
+        "session_ms": LIVE_FOLLOW_UP_SESSION_SECONDS * 1000,
         "request_bid": request.request_bid,
         "target": _target(request),
         "identity": _identity(request.user_bid, request.origin),
@@ -480,7 +482,10 @@ def live_follow_up_readiness(
         with live_follow_up_readiness_client() as client:
             result = json.loads(
                 client.eval(
-                    _READINESS_SCRIPT, 1, f"{_key_prefix(app)}:v2:accounting", "{}"
+                    _READINESS_SCRIPT,
+                    1,
+                    f"{_key_prefix(app)}:v2:accounting",
+                    json.dumps({"session_ms": LIVE_FOLLOW_UP_SESSION_SECONDS * 1000}),
                 )
             )
         if result.get("ready") is True:

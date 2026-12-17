@@ -48,32 +48,36 @@ export const useLiveFollowUpReadiness = (
       let ready = false;
       try {
         const result = await getLiveFollowUpReadiness(current.signal, provider);
-        const owner =
-          provider && result.status === 'ready' && !current.signal.aborted
-            ? await getLiveFollowUpOwner(current.signal)
-            : undefined;
         if (disposed || current.signal.aborted) return;
         ready = result.status === 'ready';
-        const busy =
-          owner?.operation_status === 'issued' ||
-          owner?.operation_status === 'pending';
-        if (owner?.operation_status === 'pending')
-          delay = owner.retry_after_ms ?? delay;
-        setSnapshot({
-          scope,
-          state: busy
-            ? 'busy'
-            : ready
-              ? 'ready'
-              : result.status === 'warming'
-                ? 'warming'
-                : 'unavailable',
-        });
+        let state: LiveReadinessState = ready
+          ? 'ready'
+          : result.status === 'warming'
+            ? 'warming'
+            : 'unavailable';
+        if (ready && provider) {
+          const owner = await getLiveFollowUpOwner(current.signal);
+          if (disposed || current.signal.aborted) return;
+          if (owner?.operation_status === 'pending') {
+            state = 'busy';
+            delay = owner.retry_after_ms ?? delay;
+          } else if (owner?.operation_status === 'issued') {
+            state = 'busy';
+          } else if (
+            owner?.operation_status !== 'missing' &&
+            owner?.operation_status !== 'retired'
+          ) {
+            state = 'checking';
+          }
+        }
+        setSnapshot({ scope, state });
         if (Number.isFinite(result.retry_after_ms))
           delay = Math.min(30000, Math.max(1000, result.retry_after_ms!));
       } catch {
+        // Unknown ownership keeps Start gated until the next probe without
+        // reporting a provider failure after its readiness check succeeded.
         if (!disposed && !document.hidden && abort === current)
-          setSnapshot({ scope, state: 'unavailable' });
+          setSnapshot({ scope, state: ready ? 'checking' : 'unavailable' });
       } finally {
         clearTimeout(timeout);
         if (abort === current) {

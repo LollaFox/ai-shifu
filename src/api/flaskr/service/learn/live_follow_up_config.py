@@ -7,6 +7,8 @@ from typing import Literal
 
 from flaskr.service.config import get_cached_config, get_config
 
+LIVE_FOLLOW_UP_SESSION_SECONDS = 15 * 60
+
 GPT_LIVE_MODEL_ID = "gpt-live-1.1"
 GPT_LIVE_VOICES = ("marin", "cedar", "stone", "willow", "pearl", "meridian")
 DEFAULT_GPT_LIVE_VOICE = GPT_LIVE_VOICES[0]

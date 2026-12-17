@@ -7,6 +7,7 @@ from contextlib import contextmanager, nullcontext
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
+from threading import BoundedSemaphore, Event
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, ClassVar
 from unittest.mock import Mock
@@ -17,6 +18,7 @@ from flask import Flask, request
 from flaskr.common.http import get_sensitive_body_limit, init_sensitive_body_policy
 from flaskr.service.common.models import AppError
 from flaskr.service.config import config_overrides
+from flaskr.service.learn import gpt_live
 from flaskr.service.learn import live_follow_up_routes as routes
 from flaskr.service.learn import live_follow_up_session_store as session_store
 from flaskr.service.learn import live_providers as providers
@@ -1756,10 +1758,14 @@ def gpt_session(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[Flask, Mock]]
     )
     monkeypatch.setattr(context, "_load_latest_active_element_row", lambda _: anchor)
     history = []
-    for provider, label in [(None, "Legacy"), ("google", "Gemini"), ("openai", "GPT")]:
-        payload = {"interaction_mode": "live_voice"}
-        if provider:
-            payload["live_provider"] = provider
+    for metadata, label in [
+        ({}, "Legacy"),
+        ({"live_provider": "google"}, "Gemini"),
+        ({"live_provider": "openai"}, "GPT"),
+        ({"live_provider": ""}, "Empty"),
+        ({"live_provider": None}, "Null"),
+    ]:
+        payload = {"interaction_mode": "live_voice", **metadata}
         history.extend(
             SimpleNamespace(
                 element_type=kind,
@@ -1918,6 +1924,8 @@ def test_gemini_session_gets_legacy_and_google_history_but_no_gpt_turns(
         {"OPENAI_API_KEY": ""},
         {"OPENAI_BASE_URL": "http://provider.invalid/v1"},
         {"OPENAI_BASE_URL": "https://name:pass@provider.invalid/v1"},
+        {"OPENAI_BASE_URL": "https://provider.invalid/v1?"},
+        {"OPENAI_BASE_URL": "https://provider.invalid/v1#"},
         {"OPENAI_BASE_URL": "https://provider.invalid/v1?private=data"},
         {"OPENAI_BASE_URL": "https://provider.invalid/v1#private"},
         {"OPENAI_BASE_URL": "https://provider.invalid:nan/v1"},
@@ -1929,7 +1937,7 @@ def test_gpt_unavailable_or_unsafe_configuration_fails_before_admission(
     overrides: dict[str, object],
 ) -> None:
     app, post = gpt_session
-    begin = Mock()
+    begin = Mock(return_value=_admission())
     monkeypatch.setattr(routes, "begin_admission", begin)
     with config_overrides(overrides), pytest.raises(AppError):
         _post_session(app, _v2_payload(webrtc_offer=_OFFER))
@@ -1969,7 +1977,10 @@ def test_gpt_rejected_by_shared_ownership_never_reaches_provider(
     "outcome", ["timeout", "rejected", "cancelled", "malformed", "redirect"]
 )
 def test_failed_gpt_handshake_never_retries_or_discloses_late_answer(
-    monkeypatch: pytest.MonkeyPatch, gpt_session: tuple[Flask, Mock], outcome: str
+    monkeypatch: pytest.MonkeyPatch,
+    gpt_session: tuple[Flask, Mock],
+    outcome: str,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     app, post = gpt_session
     if outcome == "timeout":
@@ -1991,12 +2002,88 @@ def test_failed_gpt_handshake_never_retries_or_discloses_late_answer(
     assert response.get_json()["data"]["operation_status"] == "failed"
     assert "sensitive-diagnostic" not in response.get_data(as_text=True)
     assert "private-answer" not in response.get_data(as_text=True)
+    for private in (
+        "sensitive-diagnostic",
+        "private-answer",
+        "private-offer",
+        "private-server-key",
+        "Private follow-up instructions",
+        "GPT ask",
+    ):
+        assert private not in caplog.text
+    if outcome == "timeout":
+        assert "error=Timeout" in caplog.text
+    elif outcome in {"rejected", "redirect", "malformed"}:
+        assert f"status={post.return_value.status_code}" in caplog.text
     if outcome == "cancelled":
         complete.assert_called_once()
     else:
         complete.assert_not_called()
-        fail.assert_called_once()
-        assert fail.call_args.kwargs.get("undisclosed", True) is (outcome == "rejected")
+    fail.assert_called_once()
+    undisclosed = outcome in {"rejected", "cancelled"}
+    assert fail.call_args.kwargs["undisclosed"] is undisclosed
+
+
+def test_gpt_worker_start_failure_releases_capacity_without_sending_offer(
+    monkeypatch: pytest.MonkeyPatch,
+    gpt_session: tuple[Flask, Mock],
+) -> None:
+    app, post = gpt_session
+    slots = BoundedSemaphore(1)
+    worker = Mock()
+    worker.return_value.start.side_effect = RuntimeError("no worker")
+    fail = Mock()
+    monkeypatch.setattr(gpt_live, "_REQUEST_SLOTS", slots)
+    monkeypatch.setattr(gpt_live, "Thread", worker)
+    monkeypatch.setattr(routes, "fail_admission", fail)
+    response = _post_session(app, _v2_payload(webrtc_offer=_OFFER))
+    assert response.get_json()["data"]["operation_status"] == "failed"
+    post.assert_not_called()
+    fail.assert_called_once()
+    assert fail.call_args.kwargs["undisclosed"] is True
+    assert slots.acquire(blocking=False)
+    slots.release()
+
+
+def test_gpt_deadline_discards_late_answer_without_releasing_uncertain_capacity(
+    monkeypatch: pytest.MonkeyPatch,
+    gpt_session: tuple[Flask, Mock],
+) -> None:
+    app, post = gpt_session
+    release = Event()
+    returned = Event()
+    slots = BoundedSemaphore(1)
+    monkeypatch.setattr(gpt_live, "_REQUEST_TIMEOUT_SECONDS", 0.05)
+    monkeypatch.setattr(gpt_live, "_REQUEST_SLOTS", slots)
+
+    def slow_post(*_args: object, **_kwargs: object) -> Mock:
+        # Model a response that keeps arriving within the socket read timeout.
+        release.wait(2)
+        returned.set()
+        return post.return_value
+
+    post.side_effect = slow_post
+    complete = Mock()
+    fail = Mock()
+    monkeypatch.setattr(routes, "complete_admission", complete)
+    monkeypatch.setattr(routes, "fail_admission", fail)
+    try:
+        response = _post_session(app, _v2_payload(webrtc_offer=_OFFER))
+        assert response.get_json()["data"]["operation_status"] == "failed"
+        assert not returned.is_set()
+        assert fail.call_args.kwargs["undisclosed"] is False
+        # A second caller cannot create another private worker while the first
+        # is blocked. No offer was sent for this attempt, so release its lease.
+        second = _post_session(app, _v2_payload(webrtc_offer=_OFFER))
+        assert second.get_json()["data"]["operation_status"] == "failed"
+        assert fail.call_args.kwargs["undisclosed"] is True
+        post.assert_called_once()
+    finally:
+        release.set()
+        assert returned.wait(1)
+    assert slots.acquire(timeout=1)
+    slots.release()
+    complete.assert_not_called()
 
 
 def test_v2_success_binds_metadata_before_returning_one_original_token(
@@ -2052,7 +2139,11 @@ def test_v2_late_provider_cannot_disclose_after_operation_cancelled(
         lambda **kwargs: _token(kwargs["current_time"]),
     )
     monkeypatch.setattr(routes, "complete_admission", lambda *_a, **_k: False)
+    fail = Mock()
+    monkeypatch.setattr(routes, "fail_admission", fail)
     data = _post_session(app, _v2_payload()).get_json()["data"]
+    fail.assert_called_once()
+    assert fail.call_args.kwargs["undisclosed"] is True
     assert data["operation_status"] == "failed"
     assert data["ownership_current"] is True
     assert "ephemeral_token" not in data

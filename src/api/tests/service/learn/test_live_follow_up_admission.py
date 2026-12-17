@@ -458,13 +458,7 @@ def test_retired_worker_ledger_expires_without_another_admission(
     request = _request(client)
     # Shorten only the fixture credential lifetime; exercise real Redis TTL
     # expiration without a 15-minute test or another admission to prune the set.
-    monkeypatch.setattr(
-        admission,
-        "_ADMISSION_SCRIPT",
-        admission._ADMISSION_SCRIPT.replace(
-            "local expiry = now + 900000", "local expiry = now + 100"
-        ),
-    )
+    monkeypatch.setattr(admission, "LIVE_FOLLOW_UP_SESSION_SECONDS", 0.1)
     result = _begin(ready_app, request, worker="retired-worker")
     assert result.lease is not None
     lease = result.lease
