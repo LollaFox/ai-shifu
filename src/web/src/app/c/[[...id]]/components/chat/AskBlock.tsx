@@ -44,6 +44,7 @@ import { useTracking } from '@/hooks/use-tracking';
 import { useLearnerImages } from '@/hooks/use-learner-images';
 import { composeLearnerImages, splitLearnerImages } from '@/lib/learner-images';
 import { LearnerImagePreview } from '@/components/chat/LearnerImagePreview';
+import { LIVE_QUESTION_LIMIT } from '@/components/live-follow-up/live-voice-controller';
 import { useLiveReadinessAnalytics } from '@/components/live-follow-up/use-live-readiness-analytics';
 import {
   LiveVoiceFollowUpControls,
@@ -311,13 +312,12 @@ export default function AskBlock({
         !question ||
         !liveVoice ||
         liveSubmissionRef.current ||
-        liveVoice.liveProvider === 'openai' ||
         liveVoice.readiness === 'busy' ||
         (liveVoice.state !== 'ended' &&
           liveVoice.anchorElementBid !== element_bid)
       )
         return;
-      if (question.length > 8000) {
+      if (question.length > LIVE_QUESTION_LIMIT) {
         toast({
           'data-failure-category': 'input',
           variant: 'destructive',
@@ -337,9 +337,7 @@ export default function AskBlock({
           submissionMethod,
         );
         if (sent) {
-          setInputValue(current =>
-            current.trim() === question ? '' : current,
-          );
+          setInputValue(current => (current === inputValue ? '' : current));
           dismissAskInputFocus();
         }
       } finally {
@@ -603,7 +601,11 @@ export default function AskBlock({
   const handleInputChange = useCallback(
     (e: React.ChangeEvent<HTMLTextAreaElement>) => {
       pendingSubmissionMethodRef.current = 'button';
-      if (isLive && liveVoice?.anchorElementBid === element_bid)
+      if (
+        isLive &&
+        liveVoice?.liveProvider !== 'openai' &&
+        liveVoice?.anchorElementBid === element_bid
+      )
         liveVoice.stopMicrophone();
       setInputValue(e.target.value);
     },
@@ -853,7 +855,9 @@ export default function AskBlock({
         }
       >
         {messages.map((message, index) => {
-          const messageRenderKey = `${message.type}-${message.element_bid || index}`;
+          const messageRenderKey = message.live_message_id
+            ? `${message.live_session_bid}-${message.live_message_id}`
+            : `${message.type}-${message.element_bid || index}`;
           const shouldEnableMessageTypewriter =
             !printMode &&
             !readonlyHistory &&

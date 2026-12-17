@@ -5,7 +5,10 @@ import { initReactI18next } from 'react-i18next';
 import chat from '../../i18n/en-US/modules/chat.json';
 import { useLiveReadinessAnalytics } from '@/components/live-follow-up/use-live-readiness-analytics';
 import { identifyUmamiUser } from '@/lib/tracking';
-import { LiveVoiceFollowUpInput } from '@/components/live-follow-up/LiveVoiceFollowUpControls';
+import {
+  LiveVoiceFollowUpInput,
+  LiveVoiceFollowUpControls,
+} from '@/components/live-follow-up/LiveVoiceFollowUpControls';
 import {
   useLiveVoiceFollowUp,
   type LiveVoiceFollowUpHistoryTurn,
@@ -41,7 +44,10 @@ let speaker: AnalyserNode;
 GainNode.prototype.connect = new Proxy(GainNode.prototype.connect, {
   apply(connect, gain: GainNode, args) {
     const result = Reflect.apply(connect, gain, args);
-    if (args[0] === gain.context.destination && gain.gain.value > 0) {
+    if (
+      args[0] === gain.context.destination &&
+      (location.search === '?openai' || gain.gain.value > 0)
+    ) {
       speaker = gain.context.createAnalyser();
       Reflect.apply(connect, gain, [speaker]);
     }
@@ -88,6 +94,7 @@ Object.assign(window, {
 identifyUmamiUser({ user_id: 'voice-test' });
 
 function Composer() {
+  const [draft, setDraft] = useState('');
   const [history, setHistory] = useState<AskMessage[]>(() =>
     normalizeAskMessageList(window.savedVoiceHistory),
   );
@@ -129,10 +136,24 @@ function Composer() {
       <LiveVoiceFollowUpInput
         controller={controller}
         target={{ anchorElementBid: 'anchor', surface: 'read_content' }}
-        value=''
-        onChange={() => {}}
-        onSend={() => {}}
+        value={draft}
+        onChange={event => setDraft(event.target.value)}
+        onSend={method => {
+          void controller
+            .sendText(
+              { anchorElementBid: 'anchor', surface: 'read_content' },
+              draft,
+              method,
+            )
+            .then(sent => {
+              if (sent) setDraft(current => (draft === current ? '' : current));
+            });
+        }}
         mobile={false}
+      />
+      <LiveVoiceFollowUpControls
+        controller={controller}
+        target={{ anchorElementBid: 'anchor', surface: 'read_content' }}
       />
       <ol>
         {history.map(message => (

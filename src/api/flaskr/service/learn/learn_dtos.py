@@ -673,6 +673,9 @@ class ElementPayloadDTO(BaseModel):
         default=None,
         description="Stable turn index within a Live voice session",
     )
+    live_message_id: str | None = Field(
+        default=None, description="Stable displayed speaker message identifier"
+    )
     interrupted: bool | None = Field(
         default=None,
         description="Whether the model response was interrupted by the learner",
@@ -693,6 +696,7 @@ class ElementPayloadDTO(BaseModel):
         live_turn_index: int | None = None,
         interrupted: bool | None = None,
         interaction_question: str | None = None,
+        live_message_id: str | None = None,
     ) -> None:
         """Build the composite element payload."""
         super().__init__(
@@ -708,6 +712,7 @@ class ElementPayloadDTO(BaseModel):
             live_provider=live_provider,
             live_session_bid=live_session_bid,
             live_turn_index=live_turn_index,
+            live_message_id=live_message_id,
             interrupted=interrupted,
         )
 
@@ -740,6 +745,8 @@ class ElementPayloadDTO(BaseModel):
             ret["live_session_bid"] = self.live_session_bid
         if self.live_turn_index is not None:
             ret["live_turn_index"] = self.live_turn_index
+        if self.live_message_id is not None:
+            ret["live_message_id"] = self.live_message_id
         if self.interrupted is not None:
             ret["interrupted"] = self.interrupted
         return ret

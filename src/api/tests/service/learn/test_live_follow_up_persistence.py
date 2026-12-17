@@ -24,11 +24,12 @@ from flaskr.service.learn.elements.payloads import (
     _deserialize_payload,
     _serialize_payload,
 )
-from flaskr.service.learn.learn_dtos import ElementPayloadDTO
+from flaskr.service.learn.learn_dtos import ElementPayloadDTO, ElementType
 from flaskr.service.learn.live_follow_up_persistence import (
     LiveFollowUpPersistenceError,
     LiveTurnPersistenceContext,
     LiveTurnPersistenceInput,
+    LiveTurnReply,
     deterministic_live_turn_bid,
     load_persisted_live_follow_up_turn,
     persist_live_follow_up_turn,
@@ -217,6 +218,145 @@ def test_live_turn_persists_interrupted_empty_answer_idempotently(app: Flask) ->
         assert "user_transcript" not in usage_row.extra
         assert "played_answer_transcript" not in usage_row.extra
         enqueue_settlement.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("exchanges", "visible_dialogue"),
+    [
+        (
+            (("s1", "Question", (("t1", " Agreed. "), ("t2", " Agreed. "))),),
+            [("s1", "Question"), ("t1", " Agreed. "), ("t2", " Agreed. ")],
+        ),
+        (
+            (("s1", "First", ()), ("s2", "Second", (("t1", "Second reply"),))),
+            [("s1", "First"), ("s2", "Second"), ("t1", "Second reply")],
+        ),
+        (
+            (("s1", "First", (("t1", "First reply"),)), ("s2", "Second", ())),
+            [("s1", "First"), ("t1", "First reply"), ("s2", "Second")],
+        ),
+    ],
+)
+def test_gpt_dialogue_reopens_as_displayed(
+    app: Flask,
+    exchanges: tuple[tuple[str, str, tuple[tuple[str, str], ...]], ...],
+    visible_dialogue: list[tuple[str, str]],
+) -> None:
+    context = replace(
+        _persistence_context(session_bid=str(uuid.uuid4())),
+        model="gpt-live-1.1",
+        user_bid=uuid.uuid4().hex,
+    )
+
+    with app.app_context():
+        _insert_anchor(context)
+        with unit_of_work():
+            db.session.add(
+                make_generated_block(
+                    generated_block_bid="anchor-block",
+                    user_bid=context.user_bid,
+                    progress_record_bid=context.progress_record_bid,
+                    shifu_bid=context.shifu_bid,
+                    outline_item_bid=context.outline_item_bid,
+                    status=1,
+                )
+            )
+        for index, (message_id, question, replies) in enumerate(exchanges, 1):
+            turn = LiveTurnPersistenceInput(
+                turn_index=index,
+                user_transcript=question,
+                played_answer_transcript="",
+                interrupted=False,
+                message_id=message_id,
+                replies=tuple(LiveTurnReply(*reply) for reply in replies),
+            )
+            first = persist_live_follow_up_turn(app, context, turn)
+            second = persist_live_follow_up_turn(
+                app, context, replace(turn, user_transcript="Retry", replies=())
+            )
+            assert (
+                first
+                == second
+                == load_persisted_live_follow_up_turn(context.session_bid, index)
+            )
+            assert first.message_id == message_id
+            assert [reply.message_id for reply in first.replies] == [
+                identifier for identifier, _ in replies
+            ]
+            assert bool(first.answer_element_bid) is bool(replies)
+        db.session.remove()
+
+        record = get_listen_element_record(
+            app=app,
+            shifu_bid=context.shifu_bid,
+            outline_bid=context.outline_item_bid,
+            user_bid=context.user_bid,
+            include_non_navigable=True,
+            build_record_from_legacy=lambda _record: pytest.fail(
+                "Expected saved elements"
+            ),
+            load_fallback_record=lambda *_args, **_kwargs: LegacyLearnRecord(
+                records=[]
+            ),
+            build_legacy_record_for_progress_fn=lambda *_args, **_kwargs: (
+                LegacyLearnRecord(records=[])
+            ),
+        )
+        dialogue = [
+            element
+            for element in record.elements
+            if element.payload and element.payload.interaction_mode == "live_voice"
+        ]
+        assert [
+            (element.payload.live_message_id, element.content_text)
+            for element in dialogue
+        ] == visible_dialogue
+        current_ask = None
+        for element in dialogue:
+            if element.element_type is ElementType.ASK:
+                current_ask = element.element_bid
+            else:
+                assert element.payload.ask_element_bid == current_ask
+
+        openai_messages = load_follow_up_history(
+            progress_record_bid=context.progress_record_bid,
+            anchor_element_bid=context.anchor_element_bid,
+            max_history_messages=20,
+            live_provider="openai",
+        )
+        assert openai_messages[1:] == [
+            {
+                "role": "user" if identifier.startswith("s") else "assistant",
+                "content": message,
+            }
+            for identifier, message in visible_dialogue
+        ]
+        google_messages = load_follow_up_history(
+            progress_record_bid=context.progress_record_bid,
+            anchor_element_bid=context.anchor_element_bid,
+            max_history_messages=20,
+            live_provider="google",
+        )
+        assert google_messages == [
+            {"role": "assistant", "content": "Anchor lesson text"}
+        ]
+
+        pending = tuple(
+            {"role": "user", "content": f"Recent question {index}"}
+            for index in range(19)
+        )
+        replacement_messages = load_follow_up_history(
+            progress_record_bid=context.progress_record_bid,
+            anchor_element_bid=context.anchor_element_bid,
+            max_history_messages=20,
+            live_provider="openai",
+            live_recent_messages=pending,
+        )
+        assert replacement_messages == [
+            openai_messages[0],
+            openai_messages[-1],
+            *pending,
+        ]
 
 
 def test_live_transcripts_replay_together_but_context_stays_with_provider(

@@ -6,7 +6,14 @@ import {
   type LiveFollowUpTurnAcknowledgement,
 } from '@/lib/live-voice-follow-up';
 
+export type LiveSpeakerReply = {
+  messageId: string;
+  text: string;
+};
+
 export type LiveTurnCommit = {
+  messageId?: string;
+  replies?: LiveSpeakerReply[];
   turnIndex: number;
   userTranscript: string;
   playedAnswerTranscript: string;
@@ -45,7 +52,17 @@ const waitForReport = async <T>(
 const toReport = (commit: LiveTurnCommit): LiveFollowUpTurnReport => ({
   turn_index: commit.turnIndex,
   user_transcript: commit.userTranscript,
-  played_answer_transcript: commit.playedAnswerTranscript,
+  played_answer_transcript:
+    commit.replies === undefined ? commit.playedAnswerTranscript : '',
+  ...(commit.messageId !== undefined && commit.replies !== undefined
+    ? {
+        message_id: commit.messageId,
+        replies: commit.replies.map(reply => ({
+          message_id: reply.messageId,
+          text: reply.text,
+        })),
+      }
+    : {}),
   interrupted: commit.interrupted,
   usage_metadata: commit.usageMetadata,
   latency_ms: commit.latencyMs,
@@ -88,7 +105,12 @@ export class LiveFollowUpTurnWriter {
       if (!fitsUnloadRequest([commit])) {
         throw new Error('Live transcript report exceeded its bound');
       }
-      this.pending.set(commit.turnIndex, commit);
+      if (
+        !this.notified.has(commit.turnIndex) &&
+        !this.pending.has(commit.turnIndex)
+      ) {
+        this.pending.set(commit.turnIndex, commit);
+      }
     }
   }
 
@@ -122,19 +144,20 @@ export class LiveFollowUpTurnWriter {
     const generation = this.queueGeneration;
     for (const commit of commits) {
       const persist = async () => {
+        const retained = this.pending.get(commit.turnIndex);
         if (
           generation !== this.queueGeneration ||
           this.handoff ||
           this.normalQueueStopped ||
-          !this.pending.has(commit.turnIndex)
+          !retained
         ) {
           return;
         }
         const acknowledgement = await commitLiveFollowUpTurn(
           this.sessionBid,
-          toReport(commit),
+          toReport(retained),
         );
-        this.publish(commit, acknowledgement);
+        this.publish(retained, acknowledgement);
       };
       const pending = this.chain ? this.chain.then(persist) : persist();
       this.chain = pending.catch(() => {
@@ -143,6 +166,8 @@ export class LiveFollowUpTurnWriter {
           !this.handoff &&
           !this.normalQueueStopped
         ) {
+          // Keep the failed predecessor and all successors for ordered recovery.
+          this.normalQueueStopped = true;
           this.onError();
         }
       });
@@ -152,6 +177,16 @@ export class LiveFollowUpTurnWriter {
       // commit has been retained and queued. Foreground teardown drains them.
       this.onError();
     }
+  }
+
+  /** Wait for the current writes before requesting fresh model context. */
+  async drain() {
+    const result = await waitForReport(
+      this.chain ?? Promise.resolve(),
+      NORMAL_DRAIN_TIMEOUT_MS,
+    );
+    if (result === WAIT_EXPIRED) throw new Error('Live turn report timed out');
+    if (this.pending.size) throw new Error('Live turn report was not saved');
   }
 
   handOffForUnload(commits: LiveTurnCommit[], reason: string) {
@@ -182,10 +217,15 @@ export class LiveFollowUpTurnWriter {
     const reports = outstanding.map(toReport);
     for (let attempt = 1; ; attempt += 1) {
       try {
-        await this.waitForClosingRequest(() =>
+        const result = await this.waitForClosingRequest(() =>
           finalizeLiveFollowUpSession(this.sessionBid, reports, reason),
         );
-        outstanding.forEach(commit => this.publish(commit));
+        const acknowledgements = new Map(
+          (result?.turns ?? []).map(turn => [turn.turn_index, turn]),
+        );
+        outstanding.forEach(commit =>
+          this.publish(commit, acknowledgements.get(commit.turnIndex)),
+        );
         this.finalized = true;
         return;
       } catch (error) {

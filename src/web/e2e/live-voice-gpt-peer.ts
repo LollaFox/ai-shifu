@@ -15,7 +15,7 @@ export function installVoicePeer() {
   let microphone: AudioParam;
   navigator.mediaDevices.getUserMedia = async () => {
     await audio.resume();
-    const source = tone(220, 0.25);
+    const source = tone(220, microphoneLevel);
     microphone = source.gain;
     return source.stream;
   };
@@ -26,13 +26,18 @@ export function installVoicePeer() {
   let peer: RTCPeerConnection;
   let events: RTCDataChannel;
   let started = 0;
+  const updates: Array<{ type: string; event_id: string; content: string }> =
+    [];
+  let microphoneLevel = 0.25;
   // Chromium starts decoding incoming RTP when a media element consumes it.
   // Keep the provider's copy silent so it cannot leak into the speaker meter.
   const receiver = new Audio();
   receiver.muted = true;
   window.voicePeer = {
     async answer(sdp) {
-      peer?.close();
+      // The simulated teacher must also run when the learner never opens a microphone.
+      await audio.resume();
+      const previous = peer;
       peer = new RTCPeerConnection({ iceServers: [] });
       teacher.gain.value = 0;
       peer.ontrack = ({ track }) => {
@@ -43,7 +48,12 @@ export function installVoicePeer() {
       };
       peer.ondatachannel = ({ channel }) => {
         events = channel;
+        channel.onmessage = e => {
+          const command = JSON.parse(e.data);
+          if (command.type !== 'session.close') updates.push(command);
+        };
         channel.onopen = () => {
+          previous?.close();
           started = performance.now();
           channel.send(JSON.stringify({ type: 'session.started' }));
         };
@@ -72,8 +82,13 @@ export function installVoicePeer() {
       );
     },
     elapsed: () => Math.round(performance.now() - started),
+    emit(event) {
+      events.send(JSON.stringify(event));
+    },
+    updates: () => updates,
     talk(on) {
-      microphone.value = on ? 0.25 : 0;
+      microphoneLevel = on ? 0.25 : 0;
+      if (microphone) microphone.value = microphoneLevel;
     },
     speak(level) {
       teacher.gain.value = level;
@@ -106,6 +121,8 @@ declare global {
         end: number,
       ): void;
       elapsed(): number;
+      updates(): Array<{ type: string; event_id: string; content: string }>;
+      emit(event: object): void;
       talk(on: boolean): void;
       speak(level: number): void;
       disconnect(): void;

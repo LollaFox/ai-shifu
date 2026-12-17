@@ -3,6 +3,7 @@ import {
   endLiveFollowUpSession,
   getLiveFollowUpOperationStatus,
   getLiveFollowUpOwner,
+  registerGptLiveSession,
   LIVE_FOLLOW_UP_CAPACITY_ERROR_CODE,
   LiveFollowUpControlError,
   type LiveFollowUpOperationResult,
@@ -69,6 +70,40 @@ export class LiveFollowUpSessionAdmission {
   private serial = 0;
   private clockOffsetMs = 0;
 
+  // A registration retry carries identifiers only. An ambiguous reply can be
+  // recovered without repeating the provider exchange or the student input.
+  async register(session: GptLiveSession) {
+    const request = this.lastRequest;
+    const {
+      session_bid: bid,
+      request_bid: id,
+      admission_revision: revision,
+    } = session;
+    if (!id || !revision || request?.requestBid !== id)
+      throw new LiveFollowUpControlError('operation_conflict');
+    const owns = (result?: LiveFollowUpOperationResult) =>
+      result?.operation_status === 'issued' &&
+      result.ownership_current &&
+      result.session_bid === bid &&
+      result.request_bid === id &&
+      result.admission_revision === revision;
+    const confirm = () => registerGptLiveSession(bid, id, revision);
+    let result = await confirm().catch(() => undefined);
+    if (!result || result.error_code === 'admission_unavailable') {
+      result = await getLiveFollowUpOperationStatus(
+        request.shifuBid,
+        request.outlineBid,
+        id,
+        request.target,
+      );
+      if (owns(result) && result?.registration_status === 'pending') {
+        result = await confirm();
+      }
+    }
+    if (!owns(result) || result?.registration_status !== 'registered')
+      throw new LiveFollowUpControlError('ownership_conflict');
+  }
+
   create(
     shifuBid: string,
     outlineBid: string,
@@ -126,7 +161,19 @@ export class LiveFollowUpSessionAdmission {
     if (!owner) throw new LiveFollowUpControlError('admission_unavailable');
     // A stale panel cannot take over another current owner, even when the
     // deployment permits explicit replacement for renewal.
+    const replacing = payload.operation === 'replace';
     if (
+      replacing &&
+      (!payload.webrtc_offer ||
+        !payload.initial_question ||
+        !payload.replace_session_bid ||
+        !payload.expected_admission_revision ||
+        owner.operation_status !== 'issued' ||
+        owner.admission_revision !== payload.expected_admission_revision)
+    )
+      throw new LiveFollowUpControlError('ownership_conflict');
+    if (
+      !replacing &&
       allowTakeover &&
       (owner.operation_status === 'issued' ||
         owner.operation_status === 'pending')
@@ -152,7 +199,9 @@ export class LiveFollowUpSessionAdmission {
       }
     }
     onReason?.(
-      owner.rotation_enabled && observedRevision ? 'takeover' : 'user_start',
+      !payload.webrtc_offer && owner.rotation_enabled && observedRevision
+        ? 'takeover'
+        : 'user_start',
     );
     while (owner.rotation_enabled && owner.operation_status === 'pending') {
       if (performance.now() + 500 >= deadline)
@@ -172,10 +221,14 @@ export class LiveFollowUpSessionAdmission {
         owner.capacity_scopes,
       );
     }
-    if (owner.rotation_enabled) {
+    if (replacing) {
+      target.operation = 'replace';
+      target.expected_admission_revision = payload.expected_admission_revision;
+      target.replace_session_bid = payload.replace_session_bid;
+    } else if (owner.rotation_enabled && !payload.webrtc_offer) {
       target.operation = 'takeover';
       target.expected_admission_revision = owner.admission_revision ?? '';
-    } else if (previous) {
+    } else if (previous && !payload.webrtc_offer) {
       const status = await getLiveFollowUpOperationStatus(
         previous.shifuBid,
         previous.outlineBid,
@@ -227,6 +280,10 @@ export class LiveFollowUpSessionAdmission {
       const result = await createLiveFollowUpSession(shifuBid, outlineBid, {
         ...target,
         ...(payload.webrtc_offer && { webrtc_offer: payload.webrtc_offer }),
+        ...(payload.initial_question && {
+          initial_question: payload.initial_question,
+        }),
+        ...(replacing && { visible_messages: payload.visible_messages }),
         operation: target.operation ?? 'create',
         request_bid: requestBid,
       }).catch(async (error: unknown) => {

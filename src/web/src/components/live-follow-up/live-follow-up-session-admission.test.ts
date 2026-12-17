@@ -3,6 +3,7 @@ import {
   endLiveFollowUpSession,
   getLiveFollowUpOperationStatus,
   getLiveFollowUpOwner,
+  registerGptLiveSession,
   type LiveFollowUpOperationResult,
   type LiveFollowUpSessionRequest,
 } from '@/lib/live-voice-follow-up';
@@ -18,6 +19,7 @@ jest.mock('@/lib/live-voice-follow-up', () => ({
   endLiveFollowUpSession: jest.fn(),
   getLiveFollowUpOperationStatus: jest.fn(),
   getLiveFollowUpOwner: jest.fn(),
+  registerGptLiveSession: jest.fn(),
 }));
 jest.mock('@/lib/request', () => ({
   __esModule: true,
@@ -108,6 +110,110 @@ describe('Live follow-up controlled admission', () => {
       );
     },
   );
+
+  it('admits fresh typed GPT starts after End without a credential lookup or retaining the draft', async () => {
+    const payload = {
+      ...target,
+      webrtc_offer: 'sdp',
+      initial_question: 'private text',
+    };
+    create.mockImplementation(async (_, __, body) => ({
+      session_bid: 'gpt',
+      webrtc_answer: 'answer',
+      request_bid: body.request_bid,
+      heartbeat_interval_ms: 3000,
+      expires_at: '',
+      expires_in_ms: 15000,
+    }));
+    await admission.create('course', 'lesson', payload, current);
+    expect(create.mock.calls[0][2]).toMatchObject(payload);
+    expect(JSON.stringify(admission)).not.toMatch(/private text|sdp/);
+    jest.mocked(getLiveFollowUpOwner).mockResolvedValue({
+      operation_status: 'retired',
+      admission_revision: 'old',
+      rotation_enabled: true,
+    });
+    const report = jest.fn();
+    await admission.create('course', 'lesson', payload, current, report);
+    expect(report).toHaveBeenCalledWith('user_start');
+    expect(create.mock.calls[1][2].operation).toBe('create');
+    expect(status).not.toHaveBeenCalled();
+    expect(create).toHaveBeenCalledTimes(2);
+  });
+
+  it('replaces only the matching GPT owner and reconciles a lost registration without resending input', async () => {
+    const payload = {
+      ...target,
+      webrtc_offer: 'sdp',
+      initial_question: 'private text',
+      visible_messages: [{ role: 'user' as const, text: 'private context' }],
+      operation: 'replace' as const,
+      replace_session_bid: 'prior',
+      expected_admission_revision: 'r1',
+    };
+    jest.mocked(getLiveFollowUpOwner).mockResolvedValue({
+      operation_status: 'issued',
+      admission_revision: 'r1',
+      rotation_enabled: false,
+    });
+    create.mockImplementation(async (_, __, body) => ({
+      session_bid: 'session-1',
+      webrtc_answer: 'answer',
+      request_bid: body.request_bid,
+      admission_revision: 'revision-1',
+      registration_status: 'pending',
+      heartbeat_interval_ms: 3000,
+      expires_at: '',
+      expires_in_ms: 15000,
+    }));
+    const session = await admission.create(
+      'course',
+      'lesson',
+      payload,
+      current,
+    );
+    expect(create.mock.calls[0][2]).toMatchObject(payload);
+    expect(JSON.stringify(admission)).not.toMatch(/private|sdp/);
+    jest
+      .mocked(registerGptLiveSession)
+      .mockRejectedValueOnce(new Error('lost'));
+    status.mockResolvedValueOnce(
+      statusResult({ registration_status: 'registered' }),
+    );
+    await admission.register(session);
+    jest
+      .mocked(registerGptLiveSession)
+      .mockResolvedValueOnce(
+        statusResult({
+          operation_status: 'rejected',
+          error_code: 'admission_unavailable',
+        }),
+      )
+      .mockResolvedValueOnce(
+        statusResult({ registration_status: 'registered' }),
+      );
+    status.mockResolvedValueOnce(
+      statusResult({ registration_status: 'pending' }),
+    );
+    await admission.register(session);
+    expect(registerGptLiveSession).toHaveBeenCalledTimes(3);
+    expect(status.mock.calls[0][3]).toEqual({
+      ...target,
+      operation: 'replace',
+      replace_session_bid: 'prior',
+      expected_admission_revision: 'r1',
+    });
+    expect(create).toHaveBeenCalledTimes(1);
+    await expect(
+      admission.create(
+        'course',
+        'lesson',
+        { ...payload, expected_admission_revision: 'wrong' },
+        current,
+      ),
+    ).rejects.toHaveProperty('reason', 'ownership_conflict');
+    expect(create).toHaveBeenCalledTimes(1);
+  });
 
   it('uses the start of the GPT request as a conservative expiry bound', async () => {
     const now = jest.spyOn(performance, 'now').mockReturnValue(0);

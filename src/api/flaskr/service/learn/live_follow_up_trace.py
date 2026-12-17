@@ -94,7 +94,11 @@ class LiveFollowUpTrace:
                 "usage_bid": result.usage_bid,
             },
         )
-        output = turn.played_answer_transcript or None
+        output = (
+            [reply.text for reply in turn.replies] or None
+            if turn.replies is not None
+            else (turn.played_answer_transcript or None)
+        )
         if self._provider != "gemini":
             # GPT does not report usage for this exchange.
             generation.end(output=output)

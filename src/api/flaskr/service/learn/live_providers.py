@@ -30,7 +30,7 @@ from .gemini_live_token import (
     build_gemini_live_history_message,
     mint_gemini_live_ephemeral_token,
 )
-from .gpt_live import GptLive
+from .gpt_live import GptLive, validate_initial_question
 from .live_follow_up_admission import (
     live_follow_up_readiness,
     live_follow_up_readiness_client,
@@ -113,10 +113,19 @@ def resolve_live_transport(
             str(get_config("OPENAI_BASE_URL", "") or "").strip()
             or "https://api.openai.com/v1",
             payload.get("webrtc_offer"),
+            initial_question=(
+                validate_initial_question(payload["initial_question"])
+                if "initial_question" in payload
+                else ""
+            ),
         )
-        if provider.validate() and "initial_question" not in payload:
+        if provider.validate():
             return provider
-    elif model == GEMINI_LIVE_MODEL_ID and "webrtc_offer" not in payload:
+    elif (
+        model == GEMINI_LIVE_MODEL_ID
+        and "webrtc_offer" not in payload
+        and "initial_question" not in payload
+    ):
         key = next(
             (
                 key

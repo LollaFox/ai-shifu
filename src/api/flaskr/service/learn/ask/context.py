@@ -352,6 +352,7 @@ def load_follow_up_history(
     generated_block_model: object | None = None,
     quotation_messages: list[str] | None = None,
     live_provider: str | None = None,
+    live_recent_messages: tuple[dict[str, str], ...] = (),
 ) -> list[dict[str, str]]:
     """Load prior classroom turns, the selected anchor and its recent sidecar."""
     history_limit = max(0, int(max_history_messages))
@@ -378,10 +379,11 @@ def load_follow_up_history(
                 )
             )
 
+    recent = live_recent_messages if live_provider else ()
     element_history = build_follow_up_element_history(
         anchor_element,
         follow_up_elements,
-        history_limit,
+        max(0, history_limit - len(recent)),
         quotation_messages=quotation_messages,
         live_provider=live_provider,
     )
@@ -395,6 +397,11 @@ def load_follow_up_history(
                 [{"role": "assistant", "content": anchor_content}]
                 if anchor_content
                 else []
+            )
+        if history_limit > 0:
+            element_history.extend(
+                {"role": message["role"], "content": message["content"]}
+                for message in recent[-history_limit:]
             )
         sidecar_count = len(element_history) - bool(anchor_content)
         prior_history = load_prior_classroom_history(
@@ -440,6 +447,7 @@ def build_follow_up_conversation_context(
     anchor_element_bid: str = "",
     max_history_messages: int = 10,
     live_provider: str | None = None,
+    live_recent_messages: tuple[dict[str, str], ...] = (),
     latest_element_loader: Callable[[str], object | None] | None = None,
     element_rows_loader: Callable[[str, str], list[object]] | None = None,
     generated_block_model: object | None = None,
@@ -531,6 +539,7 @@ def build_follow_up_conversation_context(
         generated_block_model=generated_block_model,
         quotation_messages=quotation_messages,
         live_provider=live_provider,
+        live_recent_messages=live_recent_messages,
     )
     llm_messages = [{"role": "system", "content": system_instruction}, *history]
     provider_messages = list(history)

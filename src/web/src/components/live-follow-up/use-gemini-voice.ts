@@ -2,6 +2,7 @@
 
 import {
   initialState,
+  LIVE_QUESTION_LIMIT,
   type StartTarget,
   type UseLiveVoiceFollowUpOptions,
   type LiveVoiceFollowUpController,
@@ -2256,7 +2257,7 @@ export const useGeminiVoice = ({
       // Bound the typed part of the existing 60 KiB finalization report.
       if (
         !question ||
-        question.length > 8000 ||
+        question.length > LIVE_QUESTION_LIMIT ||
         (textTransitionRef.current &&
           attemptRef.current?.anchorElementBid ===
             target.anchorElementBid.trim()) ||

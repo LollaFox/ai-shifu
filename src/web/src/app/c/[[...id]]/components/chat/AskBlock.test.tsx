@@ -533,7 +533,7 @@ describe('AskBlock', () => {
         fireEvent.click(action);
       }
       expect(liveVoice.startMicrophone).toHaveBeenCalledTimes(2);
-      liveVoice.startMicrophone.mockClear();
+      jest.mocked(liveVoice.startMicrophone).mockClear();
       fireEvent.change(draft, { target: { value: '   ' } });
       fireEvent.keyDown(draft, { key: 'Enter' });
       expect(liveVoice.sendText).not.toHaveBeenCalled();
@@ -590,6 +590,47 @@ describe('AskBlock', () => {
       expect(liveVoice.startMicrophone).not.toHaveBeenCalled();
     },
   );
+
+  it('keeps GPT audio active while editing and preserves the next draft during Send', async () => {
+    let complete!: (sent: boolean) => void;
+    const liveVoice = mockLiveVoiceController({
+      liveProvider: 'openai',
+      anchorElementBid: 'element-1',
+      open: true,
+      state: 'listening',
+      microphoneMode: 'live',
+      sendText: jest.fn(
+        () =>
+          new Promise<boolean>(resolve => {
+            complete = resolve;
+          }),
+      ),
+    });
+    render(
+      <AskBlock
+        shifu_bid='course-1'
+        outline_bid='lesson-1'
+        element_bid='element-1'
+        isExpanded
+        followUpMode='live_voice'
+        liveVoice={liveVoice}
+      />,
+    );
+    const input = screen.getByRole('textbox');
+    expect(input).not.toHaveAttribute('readonly');
+    fireEvent.change(input, { target: { value: '  Follow up  ' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(liveVoice.sendText).toHaveBeenCalledWith(
+      { anchorElementBid: 'element-1', surface: 'read_content' },
+      'Follow up',
+      'keyboard',
+    );
+    fireEvent.change(input, { target: { value: 'Next question' } });
+    complete(true);
+    await waitFor(() => expect(input).toHaveValue('Next question'));
+    expect(liveVoice.stopMicrophone).not.toHaveBeenCalled();
+    expect(mockGetRunMessage).not.toHaveBeenCalled();
+  });
 
   it('stops the microphone when typing in the active Live passage', () => {
     const liveVoice = mockLiveVoiceController({
@@ -773,37 +814,54 @@ describe('AskBlock', () => {
     expect(liveVoice.close).not.toHaveBeenCalled();
   });
 
-  it('renders Live history with the existing bubbles and no typewriter', () => {
-    render(
+  it('keeps separate Live history bubbles when a save acknowledges their element IDs', () => {
+    const props = {
+      shifu_bid: 'course-1',
+      outline_bid: 'lesson-1',
+      element_bid: 'element-1',
+      isExpanded: true,
+      followUpMode: 'live_voice' as const,
+      readonlyHistory: true,
+    };
+    const askList = [
+      { type: 'ask' as const, content: 'Question', element_bid: 's1' },
+      { type: 'answer' as const, content: 'Spoken answer', element_bid: 't1' },
+      { type: 'answer' as const, content: 'Spoken answer', element_bid: 't2' },
+    ].map(message => ({
+      ...message,
+      shouldUseTypewriter: false,
+      payload: {
+        interaction_mode: 'live_voice',
+        live_session_bid: 'session-1',
+        live_turn_index: 1,
+        live_message_id: message.element_bid,
+      },
+    }));
+    const { rerender } = render(
       <AskBlock
-        shifu_bid='course-1'
-        outline_bid='lesson-1'
-        element_bid='element-1'
-        isExpanded
-        followUpMode='live_voice'
-        readonlyHistory
-        askList={[
-          {
-            type: 'ask',
-            content: 'Question',
-            element_bid: 'ask-1',
-            interaction_mode: 'live_voice',
-          },
-          {
-            type: 'answer',
-            content: 'Spoken answer',
-            element_bid: 'answer-1',
-            interaction_mode: 'live_voice',
-            shouldUseTypewriter: false,
-          },
-        ]}
+        {...props}
+        askList={askList}
       />,
     );
     expect(screen.getByText('Question')).toBeInTheDocument();
-    expect(screen.getByTestId('follow-up-answer')).toHaveAttribute(
-      'data-typewriter',
-      'false',
+    const replies = screen.getAllByTestId('follow-up-answer');
+    expect(replies).toHaveLength(2);
+    for (const reply of replies) {
+      expect(reply).toHaveTextContent('Spoken answer');
+      expect(reply).toHaveAttribute('data-typewriter', 'false');
+    }
+    rerender(
+      <AskBlock
+        {...props}
+        askList={askList.map(message => ({
+          ...message,
+          element_bid: `saved-${message.element_bid}`,
+        }))}
+      />,
     );
+    const persistedReplies = screen.getAllByTestId('follow-up-answer');
+    expect(persistedReplies[0]).toBe(replies[0]);
+    expect(persistedReplies[1]).toBe(replies[1]);
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
   });
   let activeRun:
