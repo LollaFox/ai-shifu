@@ -1,11 +1,16 @@
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
-import { expect, test, type WebSocketRoute } from '@playwright/test';
+import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
 import { build } from 'esbuild';
 import { compile } from 'sass';
 import chat from '../../i18n/en-US/modules/chat.json';
-import type { LiveFollowUpSession } from '@/lib/live-voice-follow-up';
+import { liveFollowUpMessageId } from '@/lib/live-follow-up-message-ids';
+import { installVoicePeer } from './live-voice-gpt-peer';
+import type {
+  LiveFollowUpSession,
+  LiveFollowUpTurnReport,
+} from '@/lib/live-voice-follow-up';
 
 test.use({
   launchOptions: async ({ launchOptions }, provide) => {
@@ -75,6 +80,71 @@ test.afterAll(() => {
   server.close();
 });
 
+function testOrigin() {
+  const address = server.address();
+  if (!address || typeof address === 'string')
+    throw new Error('Missing test server');
+  return 'http://127.0.0.1:' + address.port;
+}
+async function openComposer(page: Page, provider: 'google' | 'openai') {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.goto(testOrigin() + '?' + provider);
+  await renderComposer(page);
+}
+
+async function renderComposer(page: Page) {
+  for (const file of await bundleComposer()) {
+    if (file.path.endsWith('.css'))
+      await page.addStyleTag({ content: file.text });
+    else await page.addScriptTag({ content: file.text });
+  }
+}
+
+async function checkVoiceEvents(
+  page: Page,
+  provider: 'google' | 'openai',
+  muted: boolean[],
+) {
+  const base = {
+    shifu_bid: 'course',
+    outline_bid: 'lesson',
+    surface: 'read_content',
+    learning_mode: 'read',
+    live_provider: provider,
+  };
+  const event = (suffix: string, data: object) => ({
+    name: 'learner_voice_follow_up_' + suffix,
+    data: { ...base, ...data },
+  });
+  const connection = { connection_reason: 'user_start' };
+  const success = { outcome: 'success', error_code: 'none' };
+  const expected = [
+    event('attempt', connection),
+    event('result', { ...connection, ...success }),
+    event('microphone_result', { enabled: true, ...success }),
+    ...muted.map(value => event('mute_change', { muted: value })),
+    event('session_end', {
+      had_exchange: false,
+      end_reason: 'user_end',
+      duration_ms: expect.any(Number),
+    }),
+  ];
+  const read = () =>
+    page.evaluate(() =>
+      window.voiceEvents.filter(item => !item.name.endsWith('_readiness')),
+    );
+  await expect.poll(read).toHaveLength(expected.length);
+  const events = await read();
+  // Exact payloads exclude transcripts, device IDs, SDP and raw provider data.
+  expect(events).toEqual(expect.arrayContaining(expected));
+  expect(
+    events
+      .filter(item => item.name.endsWith('_mute_change'))
+      .map(item => item.data.muted),
+  ).toEqual(muted);
+  expect(events.at(-1)?.name).toBe('learner_voice_follow_up_session_end');
+}
+
 function teacherAudio(amplitude: number) {
   const pcm = new Int16Array(24_000 * 2);
   for (let i = 0; i < pcm.length; i++) {
@@ -95,10 +165,7 @@ for (const endMuted of [true, false]) {
   test(`Live keeps the teacher audible on mute and ends with X while ${endMuted ? 'muted' : 'unmuted'}`, async ({
     page,
   }) => {
-    const address = server.address();
-    if (!address || typeof address === 'string')
-      throw new Error('Missing test server');
-    const origin = 'http://127.0.0.1:' + address.port;
+    const origin = testOrigin();
     const session: LiveFollowUpSession = {
       session_bid: 'session',
       ephemeral_token: 'auth_tokens/test-fixture',
@@ -165,13 +232,7 @@ for (const endMuted of [true, false]) {
       });
     });
 
-    await page.emulateMedia({ reducedMotion: 'no-preference' });
-    await page.goto(origin);
-    for (const file of await bundleComposer()) {
-      if (file.path.endsWith('.css'))
-        await page.addStyleTag({ content: file.text });
-      else await page.addScriptTag({ content: file.text });
-    }
+    await openComposer(page, 'google');
     const button = (name: string) =>
       page.getByRole('button', { name, exact: true });
     const start = button(chat.liveVoiceStartMicrophone);
@@ -261,5 +322,703 @@ for (const endMuted of [true, false]) {
         context: 'closed',
       });
     });
+    await checkVoiceEvents(
+      page,
+      'google',
+      endMuted ? [true, false, true] : [true, false],
+    );
   });
 }
+
+// A delayed permission result still carries a live track that must be stopped.
+for (const result of ['denied', 'cancelled'] as const) {
+  test(`GPT microphone permission ${result} leaves no capture or paid attempt`, async ({
+    page,
+  }) => {
+    const sessions: string[] = [];
+    await page.routeWebSocket('**/*', ws => ws.close());
+    await page.route(testOrigin() + '/api/learn/**', route => {
+      const path = new URL(route.request().url()).pathname;
+      if (path.endsWith('/session')) sessions.push(path);
+      return route.fulfill({
+        json: path.endsWith('/readiness')
+          ? { status: 'ready' }
+          : { operation_status: 'missing', rotation_enabled: false },
+      });
+    });
+    await page.addInitScript(result => {
+      const capture = navigator.mediaDevices.getUserMedia.bind(
+        navigator.mediaDevices,
+      );
+      navigator.mediaDevices.getUserMedia = async constraints => {
+        document.title = 'requesting permission';
+        await new Promise<void>(resolve =>
+          window.addEventListener('permission', () => resolve(), {
+            once: true,
+          }),
+        );
+        if (result === 'denied')
+          throw new DOMException('Denied', 'NotAllowedError');
+        return capture(constraints);
+      };
+    }, result);
+    await openComposer(page, 'openai');
+    const start = page.getByRole('button', {
+      name: chat.liveVoiceStartMicrophone,
+    });
+    const cancel = page.getByRole('button', { name: chat.liveVoiceEnd });
+    await expect(start).toBeEnabled();
+    expect(await page.title()).toBe('');
+    await start.click();
+    await expect(page).toHaveTitle('requesting permission');
+    await expect(cancel).toBeEnabled({ timeout: 3000 });
+    expect(sessions).toHaveLength(0);
+    if (result === 'cancelled') {
+      await cancel.click();
+      await expect(start).toBeEnabled();
+    }
+    await page.evaluate(() => window.dispatchEvent(new Event('permission')));
+    await expect(start).toBeEnabled();
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          window.readVoiceAudio().tracks.map(t => t.readyState),
+        ),
+      )
+      .toEqual(result === 'denied' ? [] : ['ended']);
+    expect(sessions).toHaveLength(0);
+  });
+}
+
+async function prepareGpt(page: Page, expiresIn = 900_000) {
+  const account = {
+    sessions: 0,
+    validate: Promise.resolve(),
+    savedAtAdmission: [] as number[],
+    save: Promise.resolve(),
+    ended: [] as string[],
+    saved: [] as LiveFollowUpTurnReport[],
+  };
+  const context = page.context();
+  await context.routeWebSocket('**/*', ws => {
+    ws.close();
+    throw new Error('GPT must not use a Gemini connection');
+  });
+  await context.route(testOrigin() + '/api/learn/**', async route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const respond = (json: object) => route.fulfill({ json });
+    if (path.endsWith('/readiness')) {
+      if (request.frame() === page.mainFrame())
+        expect(new URL(request.url()).searchParams.get('provider')).toBe(
+          'openai',
+        );
+      return respond({ status: 'ready' });
+    }
+    if (path.endsWith('/owner')) {
+      return respond({
+        operation_status: !account.sessions
+          ? 'missing'
+          : account.ended.length === account.sessions
+            ? 'retired'
+            : 'issued',
+        admission_revision: account.sessions
+          ? 'revision-' + account.sessions
+          : null,
+        rotation_enabled: true,
+      });
+    }
+    if (path.endsWith('/session')) {
+      account.sessions++;
+      account.savedAtAdmission.push(account.saved.length);
+      const { webrtc_offer, request_bid } = request.postDataJSON();
+      if (typeof webrtc_offer !== 'string')
+        return respond({ operation_status: 'rejected' });
+      const answer = await page.evaluate(
+        sdp => window.voicePeer.answer(sdp),
+        webrtc_offer,
+      );
+      return respond({
+        session_bid: 'session-' + account.sessions,
+        request_bid,
+        admission_revision: 'revision-' + account.sessions,
+        operation_status: 'issued',
+        rotation_enabled: true,
+        ownership_timeout_ms: 10_000,
+        live_provider: 'openai',
+        webrtc_answer: answer,
+        expires_at: new Date(Date.now() + expiresIn).toISOString(),
+        expires_in_ms: expiresIn,
+        heartbeat_interval_ms: 30_000,
+      });
+    }
+    if (path.endsWith('/heartbeat')) await account.validate;
+    if (path.endsWith('/turn')) {
+      const turn = request.postDataJSON();
+      const sessionBid = path.split('/').at(-2)!;
+      await account.save;
+      account.saved.push(turn);
+      return respond({
+        session_bid: sessionBid,
+        turn_index: turn.turn_index,
+        history_saved: true,
+        ask_element_bid: liveFollowUpMessageId(
+          sessionBid,
+          turn.turn_index,
+          'user',
+        ),
+        answer_element_bid: liveFollowUpMessageId(
+          sessionBid,
+          turn.turn_index,
+          'assistant',
+        ),
+      });
+    }
+    if (path.endsWith('/end') || path.endsWith('/finalize')) {
+      const { reason, turns = [] } = request.postDataJSON();
+      account.saved.push(...turns);
+      account.ended.push(reason);
+    }
+    return respond({});
+  });
+  await page.addInitScript(installVoicePeer);
+  await openComposer(page, 'openai');
+  const button = (name: string) =>
+    page.getByRole('button', { name, exact: true });
+  const start = button(chat.liveVoiceStartMicrophone);
+  const end = button(chat.liveVoiceEnd);
+  const mute = button(chat.liveVoiceMute);
+  const unmute = button(chat.liveVoiceUnmute);
+  const peer = () => page.evaluate(() => window.voicePeer.observe());
+  const audio = () => page.evaluate(() => window.readVoiceAudio());
+  await expect(start).toBeEnabled();
+  expect(account.sessions).toBe(0);
+  expect((await audio()).tracks).toEqual([]);
+  return { account, start, end, mute, unmute, peer, audio };
+}
+
+async function openGpt(page: Page, expiresIn?: number) {
+  const controls = await prepareGpt(page, expiresIn);
+  const { start, peer, mute } = controls;
+  await start.click();
+  await expect
+    .poll(peer, { timeout: 8000 })
+    .toMatchObject({ channel: 'oai-events', state: 'open' });
+  await expect(mute).toBeEnabled();
+  await expect.poll(async () => (await peer()).received).toBeGreaterThan(0.05);
+  return controls;
+}
+
+for (const failure of ['rejected', 'response lost'] as const) {
+  test(`GPT startup ${failure} releases the microphone without retrying`, async ({
+    page,
+  }) => {
+    const { start, audio, account } = await prepareGpt(page);
+    let offers = 0;
+    await page.route('**/session', route => {
+      const { operation, request_bid, webrtc_offer } = route
+        .request()
+        .postDataJSON();
+      if (operation === 'status') {
+        expect(webrtc_offer).toBeUndefined();
+        return route.fulfill({
+          json: {
+            operation_status: 'issued',
+            request_bid,
+            rotation_enabled: true,
+          },
+        });
+      }
+      offers++;
+      expect(webrtc_offer).toMatch(/^v=0/);
+      return failure === 'response lost'
+        ? route.abort('connectionreset')
+        : route.fulfill({
+            json: {
+              operation_status: 'rejected',
+              error_code: 'admission_unavailable',
+              request_bid,
+              rotation_enabled: true,
+            },
+          });
+    });
+    await start.click();
+    await expect
+      .poll(audio)
+      .toMatchObject({ tracks: [{ readyState: 'ended' }], rms: 0 });
+    await expect(start).toBeEnabled();
+    const results = await page.evaluate(() =>
+      window.voiceEvents
+        .filter(event => event.name === 'learner_voice_follow_up_result')
+        .map(event => event.data.outcome),
+    );
+    expect(results).toEqual(['failed']);
+    expect(offers).toBe(1);
+    expect(account.saved).toEqual([]);
+  });
+}
+
+test('GPT mute silences outbound speech only, unmute reuses the peer and End works while muted', async ({
+  page,
+}) => {
+  const { account, start, end, mute, unmute, peer, audio } =
+    await openGpt(page);
+  const level = () =>
+    end.evaluate(el => Number(el.style.getPropertyValue('--voice-level')));
+  await expect.poll(level).toBeGreaterThan(0.5);
+  await page.evaluate(() => window.voicePeer.speak(0.15));
+  await expect.poll(async () => (await audio()).rms).toBeGreaterThan(0.04);
+  await mute.click();
+  await expect(unmute).toBeEnabled();
+  await expect.poll(async () => (await peer()).received).toBeLessThan(0.001);
+  expect((await audio()).rms).toBeGreaterThan(0.04);
+  await page.evaluate(() => window.voicePeer.speak(0));
+  await expect.poll(level).toBeLessThan(0.35);
+  await page.evaluate(() => window.voicePeer.speak(0.7));
+  await expect.poll(async () => (await audio()).rms).toBeGreaterThan(0.15);
+  await expect.poll(level).toBeGreaterThan(0.8);
+  expect((await peer()).received).toBeLessThan(0.001);
+  await unmute.click();
+  await expect.poll(async () => (await peer()).received).toBeGreaterThan(0.05);
+  await mute.click();
+  await expect(unmute).toBeEnabled();
+  await end.click();
+  await expect(start).toBeEnabled();
+  await expect.poll(() => account.ended).toEqual(['ended_by_user']);
+  await expect.poll(peer).toMatchObject({ state: 'closed' });
+  await expect
+    .poll(audio)
+    .toMatchObject({ tracks: [{ readyState: 'ended' }], rms: 0 });
+  expect(account.sessions).toBe(1);
+  await checkVoiceEvents(page, 'openai', [true, false, true]);
+});
+
+test('another Live tab cannot displace GPT, even with server rotation enabled', async ({
+  page,
+  context,
+}) => {
+  const { account, end, mute } = await openGpt(page);
+  const other = await context.newPage();
+  await openComposer(other, 'google');
+  const start = other.getByRole('button', {
+    name: chat.liveVoiceStartMicrophone,
+  });
+  await expect(other.getByText(chat.liveVoiceBusy)).toBeVisible();
+  await expect(start).toBeDisabled();
+  await expect(start.locator('.lucide-audio-lines')).toHaveCSS('opacity', '1');
+  const color = () =>
+    start.evaluate(el => getComputedStyle(el, '::before').backgroundColor);
+  const blockedColor = await color();
+  await expect(
+    other.getByRole('button', { name: chat.liveVoiceSend }),
+  ).toHaveCount(0);
+  await start.evaluate((el: HTMLButtonElement) => el.click());
+  await expect(mute).toBeEnabled();
+  const events = await other.evaluate(() => window.voiceEvents);
+  expect(
+    events.every(item => item.name === 'learner_voice_follow_up_readiness'),
+  ).toBe(true);
+  expect(events.filter(item => item.data.state === 'busy')).toEqual([
+    {
+      name: 'learner_voice_follow_up_readiness',
+      data: {
+        shifu_bid: 'course',
+        outline_bid: 'lesson',
+        surface: 'read_content',
+        learning_mode: 'read',
+        live_provider: 'google',
+        state: 'busy',
+        initial: false,
+      },
+    },
+  ]);
+  expect(account.sessions).toBe(1);
+  expect(account.ended).toEqual([]);
+  await end.click();
+  await expect.poll(() => account.ended).toEqual(['ended_by_user']);
+  await expect(start).toBeEnabled();
+  await expect(other.getByText(chat.liveVoiceBusy)).toHaveCount(0);
+  expect(await color()).not.toBe(blockedColor);
+});
+
+async function setHidden(page: Page, hidden: boolean) {
+  // Headless tabs all report visible. Dispatch the same event as tab changes.
+  await page.evaluate(hidden => {
+    Object.defineProperties(document, {
+      hidden: { configurable: true, value: hidden },
+      visibilityState: {
+        configurable: true,
+        value: hidden ? 'hidden' : 'visible',
+      },
+    });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, hidden);
+}
+
+const example = {
+  user_transcript: 'What next?',
+  played_answer_transcript: 'First step.',
+};
+
+async function playExample(page: Page) {
+  await page.evaluate(turn => {
+    window.voicePeer.caption('input', turn.user_transcript, 0, 100);
+    window.voicePeer.speak(0.4);
+    window.voicePeer.caption('output', turn.played_answer_transcript, 150, 250);
+  }, example);
+  await page.waitForFunction(() => window.readVoiceAudio().rms > 0.08);
+  await expect(
+    page.getByText(example.played_answer_transcript, { exact: true }),
+  ).toBeVisible();
+}
+
+test('GPT stops both directions when hidden and resumes only after ownership validation', async ({
+  page,
+}) => {
+  const { account, start, end, mute, peer, audio } = await openGpt(page);
+  await playExample(page);
+  await setHidden(page, true);
+  await expect.poll(async () => (await peer()).received).toBeLessThan(0.001);
+  await expect
+    .poll(audio)
+    .toMatchObject({ tracks: [{ readyState: 'ended' }], rms: 0 });
+  await setHidden(page, false);
+  await expect(start).toBeEnabled();
+  expect(await peer()).toMatchObject({ state: 'open' });
+  expect((await audio()).tracks).toMatchObject([{ readyState: 'ended' }]);
+  expect((await audio()).rms).toBe(0);
+  expect(account.ended).toEqual([]);
+  const validation = Promise.withResolvers<void>();
+  account.validate = validation.promise;
+  const checking = page.waitForRequest('**/heartbeat');
+  await start.click();
+  await checking;
+  expect((await peer()).received).toBeLessThan(0.001);
+  expect((await audio()).rms).toBe(0);
+  validation.resolve();
+  await expect(mute).toBeEnabled();
+  await page.evaluate(() =>
+    window.voicePeer.caption('output', 'Unheard.', 250, 450),
+  );
+  await expect.poll(async () => (await peer()).received).toBeGreaterThan(0.05);
+  expect((await audio()).rms).toBe(0);
+  await end.click();
+  await expect.poll(() => account.ended).toEqual(['ended_by_user']);
+  expect(account.saved).toMatchObject([example]);
+  expect(account.sessions).toBe(1);
+});
+
+test('GPT disconnect stops playback and capture without another connection', async ({
+  page,
+}) => {
+  const { account, start, audio } = await openGpt(page);
+  await playExample(page);
+  await page.evaluate(() => window.voicePeer.disconnect());
+  await expect(start).toBeEnabled();
+  await expect
+    .poll(audio)
+    .toMatchObject({ tracks: [{ readyState: 'ended' }], rms: 0 });
+  await expect.poll(() => account.ended).toHaveLength(1);
+  expect(account.saved).toMatchObject([example]);
+  expect(
+    await page.evaluate(
+      () =>
+        window.voiceEvents.find(item => item.name.endsWith('_session_end'))
+          ?.data.end_reason,
+    ),
+  ).toBe('connection_error');
+  expect(account.sessions).toBe(1);
+});
+
+test('GPT preserves a spoken acknowledgment and the next answer despite a delayed learner caption', async ({
+  page,
+}) => {
+  const { account, end, audio } = await openGpt(page);
+  const expected = [
+    'What happens if…',
+    'Mm-hmm.',
+    '…the list is empty?',
+    'The loop never runs.',
+  ];
+  const messages = page.getByRole('listitem');
+  await page.evaluate(([question, answer]) => {
+    window.voicePeer.caption('input', question, 0, 200);
+    window.voicePeer.speak(0.45);
+    window.voicePeer.caption('output', answer, 120, 190);
+  }, expected);
+  await expect.poll(async () => (await audio()).rms).toBeGreaterThan(0.08);
+  await expect(messages).toHaveText(expected.slice(0, 2));
+  await page.evaluate(() => window.voicePeer.speak(0));
+  await expect.poll(async () => (await audio()).rms).toBeLessThan(0.001);
+  await page.evaluate(([, , question, answer]) => {
+    window.voicePeer.speak(0.45);
+    window.voicePeer.caption('output', answer, 520, 680);
+    // Speech was continuous on the learner timeline. The teacher's audible
+    // acknowledgment, not this caption's delivery time, separates the turns.
+    window.voicePeer.caption('input', question, 200, 500);
+  }, expected);
+  await expect.poll(async () => (await audio()).rms).toBeGreaterThan(0.08);
+  await expect(messages).toHaveText(expected);
+  await end.click();
+  await expect.poll(() => account.ended).toEqual(['ended_by_user']);
+  await expect(messages).toHaveText(expected);
+
+  // Rehydrate from what the simulated server received, independent of the
+  // live UI. Database persistence and history selection have server tests.
+  await page.addInitScript(turns => {
+    window.savedVoiceHistory = turns.flatMap(turn => {
+      const payload = {
+        interaction_mode: 'live_voice',
+        live_session_bid: 'session-1',
+        live_turn_index: turn.turn_index,
+      };
+      return [
+        { type: 'ask' as const, content: turn.user_transcript, payload },
+        {
+          type: 'answer' as const,
+          content: turn.played_answer_transcript,
+          payload,
+        },
+      ];
+    });
+  }, account.saved);
+  await page.reload();
+  await renderComposer(page);
+  await expect(messages).toHaveText(expected);
+  expect(account.sessions).toBe(1);
+});
+
+for (const state of ['speaking', 'muted', 'paused'] as const) {
+  test(`GPT expires once at the server deadline while ${state}`, async ({
+    page,
+  }) => {
+    // A short remaining lifetime represents a delayed admission response.
+    const { account, start, mute, peer, audio } = await openGpt(page, 5_000);
+    await playExample(page);
+    if (state === 'muted') await mute.click();
+    if (state === 'paused') await setHidden(page, true);
+    await expect.poll(() => account.ended).toEqual(['timeout']);
+    expect(account.saved).toMatchObject([example]);
+    await expect.poll(peer).toMatchObject({ state: 'closed' });
+    await expect
+      .poll(audio)
+      .toMatchObject({ tracks: [{ readyState: 'ended' }], rms: 0 });
+    if (state === 'paused') await setHidden(page, false);
+    await expect(start).toBeEnabled();
+    const events = await page.evaluate(() => window.voiceEvents);
+    expect(
+      events
+        .filter(item => item.name.endsWith('_session_end'))
+        .map(item => item.data.end_reason),
+    ).toEqual(['timeout']);
+    expect(account.sessions).toBe(1);
+  });
+}
+
+test('cancelling the local GPT offer never submits it for admission', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const rtc = RTCPeerConnection.prototype;
+    rtc.setLocalDescription = new Proxy(rtc.setLocalDescription, {
+      async apply(set, peer, args) {
+        await Reflect.apply(set, peer, args);
+        document.title = 'local offer ready';
+        await new Promise<void>(resolve =>
+          window.addEventListener('offer-ready', () => resolve(), {
+            once: true,
+          }),
+        );
+      },
+    });
+  });
+  const { start, end, account, audio } = await prepareGpt(page);
+  await start.click();
+  await expect(page).toHaveTitle('local offer ready');
+  await end.click();
+  await expect(start).toBeEnabled();
+  await page.evaluate(() => window.dispatchEvent(new Event('offer-ready')));
+  await expect.poll(audio).toMatchObject({ tracks: [{ readyState: 'ended' }] });
+  expect(account.sessions).toBe(0);
+});
+
+test('GPT cuts off audible speech before its first caption and keeps the interruption separate', async ({
+  page,
+}) => {
+  const { account, peer, audio, end } = await openGpt(page);
+  await page.evaluate(() => {
+    const teacher = window.voicePeer;
+    teacher.caption('input', 'What is a loop?', 0, teacher.elapsed());
+    teacher.talk(false);
+  });
+  await expect.poll(async () => (await peer()).received).toBeLessThan(0.001);
+  await page.evaluate(() => window.voicePeer.speak(0.4));
+  await expect.poll(async () => (await audio()).rms).toBeGreaterThan(0.08);
+  // Interrupt sustained speech, not two simultaneous starts in one frame.
+  await page.waitForFunction(
+    t => {
+      const output = window.readVoiceAudio();
+      return output.time > t + 0.25 && output.rms > 0.08;
+    },
+    (await audio()).time,
+  );
+  const onset = await page.evaluate(() => {
+    window.voicePeer.talk(true);
+    return window.voicePeer.elapsed();
+  });
+  // The teacher is still sending audio and no teacher caption has arrived.
+  await expect
+    .poll(async () => (await audio()).rms, { timeout: 1000 })
+    .toBeLessThan(0.001);
+  const stopped = await page.evaluate(start => {
+    const teacher = window.voicePeer;
+    const now = teacher.elapsed();
+    teacher.caption('input', 'Can you show me?', start, now);
+    teacher.caption('output', 'Unheard ending.', now, now + 60);
+    teacher.speak(0);
+    return now;
+  }, onset);
+  await expect(page.getByRole('listitem')).toHaveText(
+    ['What is a loop?', 'Can you show me?'],
+    { timeout: 2000 },
+  );
+  // Include an actual silent interval in the remote stream between answers.
+  await page.waitForFunction(
+    t => window.voicePeer.elapsed() > t + 500,
+    stopped,
+  );
+  await page.evaluate(() => {
+    const teacher = window.voicePeer;
+    const now = teacher.elapsed();
+    teacher.caption('output', 'Repeat this step.', now, now + 100);
+    teacher.speak(0.4);
+  });
+  await expect.poll(async () => (await audio()).rms).toBeGreaterThan(0.08);
+  await expect(
+    page.getByText('Repeat this step.', { exact: true }),
+  ).toBeVisible();
+  await end.click();
+  await expect.poll(() => account.ended).toEqual(['ended_by_user']);
+  expect(
+    account.saved.map(turn => [
+      turn.user_transcript,
+      turn.played_answer_transcript,
+    ]),
+  ).toEqual([
+    ['What is a loop?', ''],
+    ['Can you show me?', 'Repeat this step.'],
+  ]);
+});
+
+test('a long gap in the teacher captions does not split a single GPT reply', async ({
+  page,
+}) => {
+  const { account, end, audio } = await openGpt(page);
+  const quietAt = await page.evaluate(() => {
+    const teacher = window.voicePeer;
+    teacher.talk(false);
+    teacher.caption('input', 'How do I start?', 0, teacher.elapsed());
+    teacher.speak(0.4);
+    const now = teacher.elapsed();
+    teacher.caption('output', 'Begin here.', now, now + 100);
+    return now;
+  });
+  await expect.poll(async () => (await audio()).rms).toBeGreaterThan(0.08);
+  await expect(page.getByText('Begin here.')).toBeVisible();
+  await page.evaluate(() => window.voicePeer.speak(0));
+  await expect.poll(async () => (await audio()).rms).toBeLessThan(0.001);
+  await page.waitForFunction(
+    t => window.voicePeer.elapsed() > t + 2500,
+    quietAt,
+  );
+  await page.evaluate(() => {
+    const teacher = window.voicePeer;
+    teacher.speak(0.4);
+    const now = teacher.elapsed();
+    teacher.caption('output', ' Then count.', now, now + 100);
+  });
+  await expect.poll(async () => (await audio()).rms).toBeGreaterThan(0.08);
+  await expect(page.getByRole('listitem')).toHaveText([
+    'How do I start?',
+    'Begin here. Then count.',
+  ]);
+  await end.click();
+  await expect.poll(() => account.ended).toEqual(['ended_by_user']);
+  expect(account.saved).toMatchObject([
+    {
+      user_transcript: 'How do I start?',
+      played_answer_transcript: 'Begin here. Then count.',
+    },
+  ]);
+});
+
+test('a GPT answer caption without teacher audio never becomes a heard answer', async ({
+  page,
+}) => {
+  const { account, audio, end } = await openGpt(page);
+  await page.evaluate(() => {
+    window.voicePeer.caption('input', 'Can I repeat?', 0, 100);
+    window.voicePeer.caption('output', 'Never played.', 110, 200);
+  });
+  await expect(page.getByText('Can I repeat?')).toBeVisible();
+  await page.waitForFunction(() => window.voicePeer.elapsed() > 500);
+  expect((await audio()).rms).toBeLessThan(0.001);
+  await end.click();
+  await expect.poll(() => account.ended).toEqual(['ended_by_user']);
+  await expect(page.getByText('Never played.')).toHaveCount(0);
+  expect(account.saved).toMatchObject([
+    { user_transcript: 'Can I repeat?', played_answer_transcript: '' },
+  ]);
+  expect(
+    await page.evaluate(
+      () =>
+        window.voiceEvents.find(item => item.name.endsWith('_session_end'))
+          ?.data.had_exchange,
+    ),
+  ).toBe(false);
+});
+
+test('manual GPT restart waits for the prior turn before requesting new session history', async ({
+  page,
+}) => {
+  const { account, start, end, mute, peer } = await openGpt(page);
+  await playExample(page);
+  // Make ownership immediately available. Only the pending write should
+  // prevent the next admission from observing an incomplete transcript.
+  await page.route('**/owner', route =>
+    route.fulfill({
+      json: {
+        operation_status: 'retired',
+        admission_revision: 'revision-1',
+        rotation_enabled: true,
+      },
+    }),
+  );
+  const writing = page.waitForRequest('**/turn');
+  const saved = Promise.withResolvers<void>();
+  account.save = saved.promise;
+  await end.click();
+  await writing;
+  await start.click();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          window.voiceEvents.filter(item => item.name.endsWith('_attempt'))
+            .length,
+      ),
+    )
+    .toBe(2);
+  // Simulate a slow storage acknowledgment while the local offer gathers.
+  await new Promise(resolve => setTimeout(resolve, 750));
+  expect(account.sessions).toBe(1);
+  saved.resolve();
+  await expect(mute).toBeEnabled();
+  await expect.poll(async () => (await peer()).received).toBeGreaterThan(0.05);
+  expect(account.saved).toMatchObject([example]);
+  expect(account.savedAtAdmission).toEqual([0, 1]);
+  await end.click();
+  await expect
+    .poll(() => account.ended)
+    .toEqual(['ended_by_user', 'ended_by_user']);
+});

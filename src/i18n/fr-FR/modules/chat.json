@@ -48,6 +48,7 @@
   "listenPlaybackSpeedLabel": "Vitesse de lecture",
   "listenPlaybackSpeedValue": "{speed}x",
   "liveVoiceActive": "La conversation vocale est active.",
+  "liveVoiceBusy": "Une conversation vocale est déjà en cours ailleurs.",
   "liveVoiceCapacityScopes": {
     "active_sessions": "La limite globale des sessions vocales actives est atteinte.",
     "global_credentials": "La limite globale des identifiants vocaux non expirés est atteinte.",

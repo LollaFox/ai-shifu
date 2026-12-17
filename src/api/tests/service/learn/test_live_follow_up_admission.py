@@ -530,7 +530,11 @@ def test_concurrent_initial_requests_have_one_logical_owner(
     ready_app: Flask,
     real_redis: RedisHarness,
 ) -> None:
-    requests = [_request(real_redis.client) for _ in range(12)]
+    # All courses and providers compete for the same account-wide owner.
+    requests = [
+        _request(real_redis.client, shifu_bid=f"course-{index % 2}")
+        for index in range(12)
+    ]
     with ThreadPoolExecutor(max_workers=12) as workers:
         results = list(
             workers.map(lambda request: _begin(ready_app, request), requests)
@@ -1466,6 +1470,13 @@ def test_expired_risk_and_legacy_guard_allow_fresh_initial_without_old_receipt(
     head["expires_at_ms"] = expired_at
     client.set(keys[3], json.dumps(head), keepttl=True)
     client.pexpireat(keys[8], expired_at)
+    owner = admission.discover_admission_owner(
+        ready_app,
+        user_bid=original.user_bid,
+        origin=original.origin,
+        rotation_enabled=False,
+    )
+    assert owner["operation_status"] == "retired"
     second = _begin(ready_app, _request(client), rotation=False)
     assert second.lease is not None
     assert client.zcard(keys[0]) == 1

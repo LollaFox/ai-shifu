@@ -6,6 +6,7 @@ import {
   LiveFollowUpControlError,
   type LiveFollowUpOperationResult,
   type LiveFollowUpSession,
+  type GptLiveSession,
   type LiveFollowUpSessionRequest,
 } from '@/lib/live-voice-follow-up';
 
@@ -49,6 +50,20 @@ export class LiveFollowUpSessionAdmission {
   private serial = 0;
   private clockOffsetMs = 0;
 
+  create(
+    shifuBid: string,
+    outlineBid: string,
+    payload: LiveFollowUpSessionRequest & { webrtc_offer: string },
+    isCurrent: () => boolean,
+  ): Promise<GptLiveSession>;
+  create(
+    shifuBid: string,
+    outlineBid: string,
+    payload: LiveFollowUpSessionRequest,
+    isCurrent: () => boolean,
+    onReason?: (reason: 'user_start' | 'takeover') => void,
+    allowTakeover?: boolean,
+  ): Promise<LiveFollowUpSession>;
   async create(
     shifuBid: string,
     outlineBid: string,
@@ -56,7 +71,7 @@ export class LiveFollowUpSessionAdmission {
     isCurrent: () => boolean,
     onReason?: (reason: 'user_start' | 'takeover') => void,
     allowTakeover = true,
-  ): Promise<LiveFollowUpSession> {
+  ): Promise<LiveFollowUpSession | GptLiveSession> {
     const serial = ++this.serial;
     const assertCurrent = () => {
       if (serial !== this.serial || !isCurrent()) {
@@ -89,6 +104,14 @@ export class LiveFollowUpSessionAdmission {
     let owner = await getLiveFollowUpOwner();
     assertCurrent();
     if (!owner) throw new LiveFollowUpControlError('admission_unavailable');
+    // A stale panel cannot take over another current owner, even when the
+    // deployment permits explicit replacement for renewal.
+    if (
+      allowTakeover &&
+      (owner.operation_status === 'issued' ||
+        owner.operation_status === 'pending')
+    )
+      throw new LiveFollowUpControlError('ownership_conflict');
     const observedRevision = owner.admission_revision;
     if (!allowTakeover && owner.rotation_enabled) {
       if (!previous) throw new LiveFollowUpControlError('ownership_conflict');
@@ -182,6 +205,7 @@ export class LiveFollowUpSessionAdmission {
       };
       const result = await createLiveFollowUpSession(shifuBid, outlineBid, {
         ...target,
+        ...(payload.webrtc_offer && { webrtc_offer: payload.webrtc_offer }),
         operation: target.operation ?? 'create',
         request_bid: requestBid,
       }).catch(async (error: unknown) => {
@@ -211,7 +235,12 @@ export class LiveFollowUpSessionAdmission {
         }
         throw error;
       });
-      if (result && 'ephemeral_token' in result) {
+      if (
+        result &&
+        ('ephemeral_token' in result || 'webrtc_answer' in result)
+      ) {
+        if (Boolean(payload.webrtc_offer) !== 'webrtc_answer' in result)
+          throw new LiveFollowUpControlError('operation_conflict');
         // Return even a stale success so the controller can retire exactly its
         // own session. It must not overwrite a later request's recovery identity.
         if (serial === this.serial && result.request_bid === undefined) {
@@ -232,6 +261,7 @@ export class LiveFollowUpSessionAdmission {
         this.lastRequest = previous;
         const serverTime = Date.parse(result.server_time ?? '');
         if (
+          !payload.webrtc_offer &&
           correction === 0 &&
           result.error_code === 'stale_request' &&
           Number.isFinite(serverTime)

@@ -48,6 +48,7 @@
   "listenPlaybackSpeedLabel": "Playback speed",
   "listenPlaybackSpeedValue": "{speed}x",
   "liveVoiceActive": "Voice chat is active.",
+  "liveVoiceBusy": "Live is already active elsewhere.",
   "liveVoiceCapacityScopes": {
     "active_sessions": "The site-wide limit for active voice sessions has been reached.",
     "global_credentials": "The site-wide limit for unexpired voice credentials has been reached.",

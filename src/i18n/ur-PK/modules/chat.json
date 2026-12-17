@@ -48,6 +48,7 @@
   "listenPlaybackSpeedLabel": "پلے بیک کی رفتار",
   "listenPlaybackSpeedValue": "{speed}x",
   "liveVoiceActive": "صوتی گفتگو جاری ہے۔",
+  "liveVoiceBusy": "کسی اور جگہ صوتی گفتگو جاری ہے۔",
   "liveVoiceCapacityScopes": {
     "active_sessions": "پوری سائٹ پر فعال صوتی سیشنز کی تعداد بالائی حد تک پہنچ گئی ہے۔",
     "global_credentials": "پوری سائٹ پر درست صوتی رسائی کی اسناد کی تعداد حد تک پہنچ گئی ہے۔",

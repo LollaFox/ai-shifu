@@ -89,9 +89,9 @@ describe('Live follow-up controlled admission', () => {
     expect(createLiveFollowUpRequestBid(timestamp)).not.toBe(id);
   });
 
-  it('a fresh page takes over with server-discovered revision, never an old token', async () => {
+  it('a fresh page replaces a retired server-discovered revision, never an old token', async () => {
     jest.mocked(getLiveFollowUpOwner).mockResolvedValue({
-      operation_status: 'issued',
+      operation_status: 'retired',
       admission_revision: 'old-revision',
       rotation_enabled: true,
     });
@@ -115,6 +115,21 @@ describe('Live follow-up controlled admission', () => {
     expect(session.previous_admission_revision).toBe('old-revision');
     expect(JSON.stringify(admission)).not.toMatch(/secret|prompt|history/);
   });
+
+  it.each([true, false])(
+    'does not displace the active owner with rotation=%s',
+    async rotation_enabled => {
+      jest.mocked(getLiveFollowUpOwner).mockResolvedValue({
+        operation_status: 'issued',
+        admission_revision: 'current',
+        rotation_enabled,
+      });
+      await expect(
+        admission.create('course', 'lesson', target, current),
+      ).rejects.toHaveProperty('reason', 'ownership_conflict');
+      expect(create).not.toHaveBeenCalled();
+    },
+  );
 
   it('waits only for the original pending issuance and never follows a new owner', async () => {
     jest.useFakeTimers();
@@ -188,7 +203,7 @@ describe('Live follow-up controlled admission', () => {
 
   it('queries metadata once after a lost takeover response without repeating issuance', async () => {
     jest.mocked(getLiveFollowUpOwner).mockResolvedValue({
-      operation_status: 'issued',
+      operation_status: 'retired',
       admission_revision: 'previous-revision',
       rotation_enabled: true,
     });

@@ -1,12 +1,12 @@
 ---
-title: Embedded Gemini Live Follow-Up Analytics
+title: Embedded Live Follow-Up Analytics
 status: implemented
 owner_surface: frontend
-last_reviewed: 2026-12-16
+last_reviewed: 2026-12-17
 canonical: true
 ---
 
-# Embedded Gemini Live Follow-Up Analytics
+# Embedded Live Follow-Up Analytics
 
 This is the v2 product contract for Live input in the existing AskBlock. Follow
 [the shared privacy and delivery rules](../references/frontend-product-analytics.md).
@@ -46,6 +46,32 @@ Best-effort delivery and window boundaries can produce unmatched records. No
 attempt/session ID is collected, so exact conversion joins and attribution of
 an exchange to one input method are not supported. Grouping by course, lesson,
 mode, and surface uses only the IDs/enums below.
+
+## Provider attribution (2026-12-17)
+
+The daily and seven-day reports above compare voice adoption and reliability
+by provider. Group successful `creator_shifu_setting_save` events in Live mode
+and all eligible learner Live events below by the optional field
+`live_provider` (`google` or `openai`). Derive it from the selected model
+at save time or the effective lesson provider. Omit unknown values and treat
+missing historical fields as unattributed. Keep the existing names, payload
+allowlists, deduplication scopes and exclusions including preview and classroom.
+Never collect audio, captions, model responses, SDP, credentials or device IDs.
+
+Count each successful save once. A blocked Start is a readiness exposure
+(`busy`, once per panel opening like other states), outside the connection
+denominator. An accepted GPT Start counts one attempt and one terminal result.
+An applied mute toggle counts once, including unmute. Explicit resume reuses
+the connection. Count one end per connected session including a paused session.
+Use `timeout` for scheduled expiry and `connection_error` for a dropped peer.
+Only playback with a paired question contributes to exchange share. Delivery
+failures cannot change saving, audio, controls or history.
+
+The historical keyboard and renewal sections below apply only to Gemini.
+For either provider, a current session now blocks other Start controls even
+where server rotation is enabled. A retired revision can still be replaced.
+The browser waits for the preceding GPT transcript before a manual restart.
+The restricted GPT WebRTC channel never accepts keyboard questions.
 
 ## Population, triggers, and deduplication
 
@@ -260,14 +286,14 @@ Consumers must split session-end/exchange and pause reports at this revision's
 actual deployment timestamp; renewal events start then, without backfill or
 dual write. This section supersedes earlier no-automatic-rollover wording.
 
-Common fields are exactly `shifu_bid` and `outline_bid` (stable, high-cardinality
+Common fields include optional `live_provider=google|openai` plus `shifu_bid` and `outline_bid` (stable, high-cardinality
 pseudonymous course/lesson IDs for aggregate grouping), `learning_mode=read|listen`,
 and `surface=read_content|listen_player` (low-cardinality non-personal enums).
 All other fields are low-cardinality non-personal scalars:
 
 - `connection_reason=user_start|takeover|expiry|connection_lost` for explicit
   and renewal connection attempt/result events only.
-- `state=checking|warming|unavailable|ready` and boolean `initial` for readiness
+- `state=checking|warming|unavailable|busy|ready` and boolean `initial` for readiness
   only; neither a retry countdown nor internal credential timing is collected.
 - `submission_method=keyboard|button`; `interrupted` is boolean.
 - `enabled` is the requested boolean microphone state.

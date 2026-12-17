@@ -48,6 +48,7 @@
   "listenPlaybackSpeedLabel": "Velocidad de reproducción",
   "listenPlaybackSpeedValue": "{speed}x",
   "liveVoiceActive": "El chat de voz está activo.",
+  "liveVoiceBusy": "Ya hay una conversación de voz activa en otra parte.",
   "liveVoiceCapacityScopes": {
     "active_sessions": "Se ha alcanzado el límite de sesiones de voz activas del sitio.",
     "global_credentials": "Se ha alcanzado el límite de credenciales de voz vigentes del sitio.",

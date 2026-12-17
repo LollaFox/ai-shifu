@@ -443,7 +443,9 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
   const enableTakeover = () => {
     mockControlledAdmission();
     mockOwner.mockImplementation(async () => ({
-      operation_status: 'issued',
+      operation_status: mockCreateSession.mock.calls.length
+        ? 'issued'
+        : 'retired',
       admission_revision: `revision-${mockCreateSession.mock.calls.length}`,
       rotation_enabled: true,
     }));
@@ -483,6 +485,7 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
         outline_bid: 'lesson-1',
         learning_mode: 'read',
         surface: 'read_content',
+        live_provider: 'google',
         connection_reason: 'takeover',
         outcome: 'success',
         error_code: 'none',
@@ -569,6 +572,7 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
         outline_bid: 'lesson-1',
         learning_mode: 'read',
         surface: 'read_content',
+        live_provider: 'google',
         connection_reason: 'connection_lost',
       },
     );
@@ -581,6 +585,11 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
       '"websocketCloseCode":1006',
     );
     const staleClose = mockSockets[1].onclose;
+    mockOwner.mockResolvedValue({
+      operation_status: 'retired',
+      admission_revision: 'revision-2',
+      rotation_enabled: true,
+    });
     fireEvent.click(screen.getByRole('button', { name: 'retry' }));
     await waitFor(() => expect(mockSockets).toHaveLength(3));
     expect(screen.getByTestId('diagnostic')).toBeEmptyDOMElement();
@@ -924,6 +933,7 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
         outline_bid: 'lesson-1',
         learning_mode: 'read',
         surface: 'read_content',
+        live_provider: 'google',
         outcome: 'failed',
         error_code: 'network_error',
       },
@@ -997,6 +1007,7 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
             outline_bid: 'lesson-1',
             learning_mode: 'read',
             surface: 'read_content',
+            live_provider: 'google',
             submission_method: 'keyboard',
             interrupted: false,
           },
@@ -1009,6 +1020,7 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
             outline_bid: 'lesson-1',
             learning_mode: 'read',
             surface: 'read_content',
+            live_provider: 'google',
           },
         ],
         [
@@ -1019,6 +1031,7 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
             outline_bid: 'lesson-1',
             learning_mode: 'read',
             surface: 'read_content',
+            live_provider: 'google',
             outcome: 'failed',
             error_code: errorCode,
           },
@@ -1227,6 +1240,7 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
       outline_bid: 'lesson-1',
       learning_mode: 'read',
       surface: 'read_content',
+      live_provider: 'google',
     };
     expect(
       mockTrackEvent.mock.calls.filter(
@@ -1606,6 +1620,7 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
                 outline_bid: 'lesson-1',
                 learning_mode: 'read',
                 surface: 'read_content',
+                live_provider: 'google',
                 muted,
               },
             ]),
@@ -1675,6 +1690,7 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
                   outline_bid: 'lesson-1',
                   learning_mode: 'read',
                   surface: 'read_content',
+                  live_provider: 'google',
                   enabled: true,
                   outcome: 'success',
                   error_code: 'none',
@@ -1738,6 +1754,7 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
             outline_bid: 'lesson-1',
             learning_mode: 'read',
             surface: 'read_content',
+            live_provider: 'google',
             enabled: true,
             outcome: 'cancelled',
             error_code: 'none',
@@ -1917,6 +1934,7 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
           outline_bid: 'lesson-1',
           learning_mode: 'read',
           surface: 'read_content',
+          live_provider: 'google',
         };
         expect(
           mockTrackEvent.mock.calls.filter(
@@ -1987,6 +2005,7 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
             outline_bid: 'lesson-1',
             learning_mode: 'read',
             surface: 'read_content',
+            live_provider: 'google',
             outcome: 'cancelled',
             error_code: 'none',
           },
@@ -2070,6 +2089,7 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
         outline_bid: 'lesson-1',
         learning_mode: 'read',
         surface: 'read_content',
+        live_provider: 'google',
         outcome: 'failed',
         error_code: 'session_create_failed',
       },
@@ -2117,6 +2137,7 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
           outline_bid: 'lesson-1',
           learning_mode: 'read',
           surface: 'read_content',
+          live_provider: 'google',
           reason: 'panel_closed',
         },
       ],
@@ -2178,6 +2199,7 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
           outline_bid: 'lesson-1',
           learning_mode: 'read',
           surface: 'read_content',
+          live_provider: 'google',
           reason: 'panel_closed',
         },
       ],
@@ -2188,6 +2210,7 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
           outline_bid: 'lesson-1',
           learning_mode: 'read',
           surface: 'read_content',
+          live_provider: 'google',
         },
       ],
     ]);
@@ -2240,6 +2263,7 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
           outline_bid: 'lesson-1',
           learning_mode: 'read',
           surface: 'read_content',
+          live_provider: 'google',
         },
       ]);
       for (const eventName of [
@@ -2291,6 +2315,7 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
             outline_bid: 'lesson-1',
             learning_mode: 'read',
             surface: 'read_content',
+            live_provider: 'google',
             submission_method: 'keyboard',
             interrupted: false,
           },
@@ -2420,6 +2445,7 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
         outline_bid: 'lesson-1',
         learning_mode: 'read',
         surface: 'read_content',
+        live_provider: 'google',
         enabled: true,
         outcome: 'cancelled',
         error_code: 'none',
@@ -2455,6 +2481,7 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
         outline_bid: 'lesson-1',
         learning_mode: 'read',
         surface: 'read_content',
+        live_provider: 'google',
         reason: 'audio_replaced',
       },
     );
@@ -2579,6 +2606,7 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
             outline_bid: 'lesson-1',
             learning_mode: 'read',
             surface: 'read_content',
+            live_provider: 'google',
             reason: 'page_hidden',
           },
         ],
@@ -2622,6 +2650,7 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
             outline_bid: 'lesson-1',
             learning_mode: 'read',
             surface: 'read_content',
+            live_provider: 'google',
             duration_ms: expect.any(Number),
             had_exchange: false,
             end_reason:
@@ -3136,6 +3165,7 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
           outline_bid: 'lesson-1',
           learning_mode: 'read',
           surface: 'read_content',
+          live_provider: 'google',
           reason: 'panel_closed',
         },
       ],
@@ -3146,6 +3176,7 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
           outline_bid: 'lesson-1',
           learning_mode: 'read',
           surface: 'read_content',
+          live_provider: 'google',
         },
       ],
     ]);
@@ -3188,6 +3219,7 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
           outline_bid: 'lesson-1',
           learning_mode: 'read',
           surface: 'read_content',
+          live_provider: 'google',
           submission_method: 'keyboard',
           interrupted: false,
         },
@@ -3313,6 +3345,7 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
         outline_bid: 'lesson-1',
         learning_mode: 'read',
         surface: 'read_content',
+        live_provider: 'google',
         submission_method: 'button',
         interrupted: true,
       },
@@ -3347,6 +3380,7 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
         outline_bid: 'lesson-1',
         learning_mode: 'read',
         surface: 'read_content',
+        live_provider: 'google',
         enabled: true,
         outcome: 'failed',
         error_code: 'microphone_denied',
@@ -3382,6 +3416,7 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
           outline_bid: 'lesson-1',
           learning_mode: 'read',
           surface: 'read_content',
+          live_provider: 'google',
           enabled: true,
           outcome: 'cancelled',
           error_code: 'none',
@@ -3480,6 +3515,7 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
         outline_bid: 'lesson-1',
         learning_mode: 'read',
         surface: 'read_content',
+        live_provider: 'google',
       },
     );
     await waitFor(() => expect(mockSockets).toHaveLength(1));
@@ -3533,6 +3569,7 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
           outline_bid: 'lesson-1',
           learning_mode: 'read',
           surface: 'read_content',
+          live_provider: 'google',
           outcome: 'success',
           error_code: 'none',
         },
@@ -3610,6 +3647,7 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
         outline_bid: 'lesson-1',
         learning_mode: 'read',
         surface: 'read_content',
+        live_provider: 'google',
         outcome: 'failed',
         error_code: 'network_error',
       },
@@ -3662,6 +3700,7 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
             outline_bid: 'lesson-1',
             learning_mode: 'read',
             surface: 'read_content',
+            live_provider: 'google',
             outcome: 'success',
             error_code: 'none',
           },
@@ -4698,6 +4737,7 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
           outline_bid: 'lesson-1',
           learning_mode: 'read',
           surface: 'read_content',
+          live_provider: 'google',
           enabled: true,
           outcome: 'success',
           error_code: 'none',
@@ -4746,6 +4786,7 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
         outline_bid: 'lesson-1',
         learning_mode: 'read',
         surface: 'read_content',
+        live_provider: 'google',
         duration_ms: 20_000,
         had_exchange: false,
         end_reason: 'connection_error',
@@ -4798,6 +4839,7 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
         outline_bid: 'lesson-1',
         learning_mode: 'read',
         surface: 'read_content',
+        live_provider: 'google',
         outcome: 'failed',
         error_code: 'network_error',
       },
@@ -4928,6 +4970,7 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
         outline_bid: 'lesson-1',
         learning_mode: 'read',
         surface: 'read_content',
+        live_provider: 'google',
         outcome: 'failed',
         error_code: 'capacity_exceeded',
       },
@@ -5191,6 +5234,7 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
         outline_bid: 'lesson-2',
         learning_mode: 'read',
         surface: 'read_content',
+        live_provider: 'google',
       },
     );
     expect(
@@ -5272,6 +5316,7 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
             outline_bid: 'lesson-1',
             learning_mode: 'read',
             surface: 'read_content',
+            live_provider: 'google',
             duration_ms: 1250,
             had_exchange: false,
             end_reason: 'lesson_changed',
@@ -5307,6 +5352,7 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
         outline_bid: 'lesson-1',
         learning_mode: 'read',
         surface: 'read_content',
+        live_provider: 'google',
         outcome: 'cancelled',
         error_code: 'none',
       },
@@ -5369,6 +5415,7 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
             outline_bid: 'lesson-1',
             learning_mode: 'read',
             surface: 'read_content',
+            live_provider: 'google',
             duration_ms: 500,
             had_exchange: true,
             end_reason:
