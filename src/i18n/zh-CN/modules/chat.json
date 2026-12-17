@@ -15,6 +15,12 @@
     "entryCount": "本页已捕获 {count} 条日志",
     "title": "调试控制台"
   },
+  "dictationCancel": "取消语音输入",
+  "dictationFailed": "无法转写问题，请检查麦克风后重试。",
+  "dictationPending": "正在转写问题",
+  "dictationRecording": "正在录音",
+  "dictationStart": "语音输入问题",
+  "dictationStop": "停止录音并编辑",
   "generating": "插图生成中...",
   "imageInputInvalid": "最多添加 4 张 JPEG、PNG 或 WebP 图片，每张不超过 5 MB。",
   "imageUploadFailed": "图片上传失败，请重试。",

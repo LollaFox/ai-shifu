@@ -15,6 +15,12 @@
     "entryCount": "บันทึกจากหน้านี้ {count} รายการ",
     "title": "คอนโซลดีบัก"
   },
+  "dictationCancel": "ยกเลิกการป้อนด้วยเสียง",
+  "dictationFailed": "ถอดเสียงคำถามไม่ได้ โปรดตรวจสอบไมโครโฟนแล้วลองอีกครั้ง",
+  "dictationPending": "กำลังถอดเสียงคำถาม",
+  "dictationRecording": "กำลังบันทึกคำถาม",
+  "dictationStart": "ป้อนคำถามด้วยเสียง",
+  "dictationStop": "หยุดและแก้ไข",
   "generating": "กำลังสร้างภาพประกอบ...",
   "imageInputInvalid": "แนบรูปภาพ JPEG, PNG หรือ WebP ได้สูงสุด 4 รูป รูปละไม่เกิน 5 MB",
   "imageUploadFailed": "อัปโหลดรูปภาพไม่สำเร็จ โปรดลองอีกครั้ง",

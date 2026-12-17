@@ -754,6 +754,14 @@ Default: "phone".""",
         description=("Optional Gemini API base URL; blank uses the default endpoint."),
         group="llm",
     ),
+    "FOLLOW_UP_DICTATION_ENABLED": EnvVar(
+        name="FOLLOW_UP_DICTATION_ENABLED",
+        default=False,
+        type=bool,
+        description="Enable paid OpenAI file transcription for follow-up drafts. Requires OPENAI_API_KEY.",
+        group="llm",
+        required=False,
+    ),
     "GEMINI_LIVE_ENABLED": EnvVar(
         name="GEMINI_LIVE_ENABLED",
         default=False,
@@ -2840,6 +2848,16 @@ def get_config(key: str, default: object = None) -> object:
         # For unknown keys, check environment directly
         return os.environ.get(key, default)
     return Config._instance.get(key, default)
+
+
+def is_follow_up_dictation_enabled() -> bool:
+    """Expose only the deployment capability, never its provider credential."""
+    enabled = (
+        str(get_config("FOLLOW_UP_DICTATION_ENABLED", default=False)).strip().lower()
+    )
+    return enabled in {"1", "true", "yes", "on"} and bool(
+        str(get_config("OPENAI_API_KEY", "") or "").strip()
+    )
 
 
 def get_course_upload_max_bytes(app: Flask) -> int:

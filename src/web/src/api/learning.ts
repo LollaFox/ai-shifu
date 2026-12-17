@@ -7,6 +7,29 @@ import {
 import { getResolvedBaseURL } from '@/lib/env-utils';
 import type { CreditInsufficientAudience } from '@/lib/credit-insufficient-toast';
 
+export type DictationTarget = {
+  shifuBid: string;
+  outlineBid: string;
+  elementBid: string;
+  preview: boolean;
+};
+
+export const transcribeFollowUp = (
+  target: DictationTarget,
+  pcm: Blob,
+  signal: AbortSignal,
+): Promise<{ text: string }> => {
+  const body = new FormData();
+  body.append('anchor_element_bid', target.elementBid);
+  body.append('preview_mode', String(target.preview));
+  body.append('file', pcm, 'question.pcm');
+  return request.post(
+    `/api/learn/shifu/${encodeURIComponent(target.shifuBid)}/follow-up/${encodeURIComponent(target.outlineBid)}/transcription`,
+    body,
+    { signal, skipErrorToast: true },
+  );
+};
+
 export const uploadLearnerImage = (file: File): Promise<string> => {
   const body = new FormData();
   body.append('file', file);

@@ -1,0 +1,70 @@
+# Follow-up dictation
+
+## Purpose / Big Picture
+
+Learners can speak into a draft or send a spoken question through the normal
+text path. [The design](../../design-docs/learner-follow-up-dictation.md)
+owns the interaction and analytics contract.
+
+## Progress
+
+- [x] 2026-12-17 07:22 UTC — Checked the #3543 baseline, provider transport and access rules.
+- [x] 2026-12-17 07:35 UTC — Added bounded transcription and recording controls.
+- [x] 2026-12-17 07:41 UTC — Verified submission, cancellation, limits and lesson access.
+
+## Surprises & Discoveries
+
+The Voice Chat meter includes playback and silence animation. The dictation
+waveform must use the learner's input samples alone. A browser test exposed
+a cursor reset when discarding and recording again. Restoring the selection
+when the textarea remounts keeps the next transcript in the right place.
+
+## Decision Log
+
+Use the existing PCM16 worklet with explicit final-frame delivery. Wrap
+validated samples in a WAV container on the server. A two-minute cap bounds
+the upload and the provider cost. At the limit, return to editing.
+
+## Outcomes & Retrospective
+
+A mocked HTTP transport verified the model and multipart request. The
+focused backend and frontend checks passed, including quota handling and
+discard during a pending Send. At 360 and 960 pixels, Chromium captured
+synthetic microphone input, discarded one take without upload, stopped a
+second into a draft and sent a third exactly once with a stub transcript.
+The five existing voice browser tests passed. Type checking reproduced the
+same nine errors on the unmodified baseline. Recognition quality and real
+devices still need evaluation on an enabled deployment.
+
+## Context and Orientation
+
+AskBlock owns the draft in the read and listen views. Its two submission
+paths already own history and keyboard behavior. The learning service owns
+lesson authorization and the shared provider resolver owns model routing.
+
+## Plan of Work
+
+Gate the feature in runtime config, enforce access before paid calls, add
+microphone-only capture and cover both input variants with tests.
+
+## Concrete Steps
+
+Use the repository Python checks, run the learning route tests from src/api
+and the AskBlock, audio and configuration tests from src/web.
+
+## Validation and Acceptance
+
+Check that Stop edits, Send submits once, pauses keep recording, muted calls
+exclude dictation, late completions cannot submit, and invalid uploads never
+reach the provider. Check the UI with synthetic audio.
+
+## Idempotence and Recovery
+
+Keep the draft on errors and reject stale completions. No automatic retries
+on uncertain provider or question submissions. Disable via
+`FOLLOW_UP_DICTATION_ENABLED` without changing lesson settings.
+
+## Interfaces and Dependencies
+
+Use the shared request client, the authenticated learning routes, existing
+cache counters, LiteLLM and the OpenAI file transcription API. No migration.

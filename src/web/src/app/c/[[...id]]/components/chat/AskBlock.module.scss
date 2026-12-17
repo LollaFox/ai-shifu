@@ -1,3 +1,20 @@
+.dictationInput {
+  position: relative;
+
+  // Reserve a slot beside MarkdownFlow's Send button and keep image controls intact.
+  textarea {
+    padding-inline-end: 40px !important;
+  }
+  > button {
+    position: absolute;
+    width: 32px;
+    height: 32px;
+    inset-inline-end: 39px;
+    inset-block-end: 1px;
+    margin-block: 0;
+  }
+}
+
 .askBlock {
   background: rgba(235, 235, 235, 0.5);
   border-radius: 8px;

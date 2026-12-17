@@ -15,6 +15,12 @@
     "entryCount": "اس صفحے پر درج شدہ لاگ کی تعداد: {count}",
     "title": "ڈیبگ کنسول"
   },
+  "dictationCancel": "صوتی ان پٹ منسوخ کریں",
+  "dictationFailed": "سوال کو متن میں تبدیل نہیں کیا جا سکا۔ مائیکروفون چیک کریں اور دوبارہ کوشش کریں۔",
+  "dictationPending": "سوال کو متن میں تبدیل کیا جا رہا ہے",
+  "dictationRecording": "سوال ریکارڈ ہو رہا ہے",
+  "dictationStart": "بول کر سوال لکھیں",
+  "dictationStop": "روکیں اور ترمیم کریں",
   "generating": "تصویریں تیار کی جا رہی ہیں...",
   "imageInputInvalid": "زیادہ سے زیادہ 4 JPEG، PNG یا WebP تصاویر شامل کریں، ہر تصویر 5 MB تک ہو۔",
   "imageUploadFailed": "تصویر اپ لوڈ نہیں ہو سکی۔ دوبارہ کوشش کریں۔",

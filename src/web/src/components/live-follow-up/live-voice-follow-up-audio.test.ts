@@ -1,9 +1,5 @@
 import { LiveVoiceFollowUpAudio } from './live-voice-follow-up-audio';
 
-jest.mock('@/lib/live-voice-follow-up', () => ({
-  LIVE_FOLLOW_UP_AUDIO_WORKLET_PATH: '/worklets/live-follow-up-audio.js',
-}));
-
 type MockPort = {
   onmessage: ((event: MessageEvent) => void) | null;
   postMessage: jest.Mock;

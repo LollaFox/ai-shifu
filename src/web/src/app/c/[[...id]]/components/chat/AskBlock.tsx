@@ -44,6 +44,12 @@ import { useTracking } from '@/hooks/use-tracking';
 import { useLearnerImages } from '@/hooks/use-learner-images';
 import { composeLearnerImages, splitLearnerImages } from '@/lib/learner-images';
 import { LearnerImagePreview } from '@/components/chat/LearnerImagePreview';
+import { useEnvStore } from '@/store/env-store';
+import {
+  DictateButton,
+  DictationBar,
+} from '@/components/follow-up-dictation/DictationBar';
+import { useFollowUpDictation } from '@/components/follow-up-dictation/use-follow-up-dictation';
 import { useLiveReadinessAnalytics } from '@/components/live-follow-up/use-live-readiness-analytics';
 import {
   LiveVoiceFollowUpControls,
@@ -295,12 +301,12 @@ export default function AskBlock({
     [element_bid, setAskList],
   );
 
-  const handleSendCustomQuestion = useCallback(async () => {
+  async function submit(draft: string) {
     const submissionMethod = pendingSubmissionMethodRef.current;
     pendingSubmissionMethodRef.current = 'button';
     const question = isLive
-      ? inputValue.trim()
-      : composeLearnerImages(inputValue.trim(), attachedImages);
+      ? draft.trim()
+      : composeLearnerImages(draft.trim(), attachedImages);
     if (imagesUploading) return;
     if (followUpMode === 'disabled') return;
     if (isLive) {
@@ -564,30 +570,8 @@ export default function AskBlock({
     });
 
     sseRef.current = source;
-  }, [
-    shifu_bid,
-    outline_bid,
-    preview_mode,
-    creditInsufficientAudience,
-    element_bid,
-    inputValue,
-    dismissAskInputFocus,
-    showOutputInProgressToast,
-    finalizeStreamingMessage,
-    replaceStreamingAnswerMessage,
-    setAskList,
-    updateStreamingAnswerMessage,
-    t,
-    mobileStyle,
-    trackEvent,
-    followUpMode,
-    isLive,
-    liveVoice,
-    liveVoiceSurface,
-    attachedImages,
-    setAttachedImages,
-    imagesUploading,
-  ]);
+  }
+
   const handleInputChange = useCallback(
     (e: React.ChangeEvent<HTMLTextAreaElement>) => {
       pendingSubmissionMethodRef.current = 'button';
@@ -914,6 +898,46 @@ export default function AskBlock({
     );
   };
 
+  const dictationEnabled = useEnvStore(state => state.followUpDictationEnabled);
+  const canDictate =
+    dictationEnabled &&
+    expanded &&
+    !readonlyHistory &&
+    !printMode &&
+    followUpMode !== 'disabled' &&
+    (!isLive ||
+      (!!liveVoice &&
+        !liveVoice.microphonePending &&
+        liveVoice.microphoneMode === 'off' &&
+        (liveVoice.readiness === 'ready' ||
+          (liveVoice.anchorElementBid === element_bid &&
+            liveVoice.state !== 'ended'))));
+  const dictation = useFollowUpDictation({
+    enabled: canDictate,
+    container: inputWrapperRef,
+    mode: followUpMode,
+    target: {
+      shifuBid: shifu_bid,
+      outlineBid: outline_bid,
+      elementBid: element_bid,
+      preview: preview_mode,
+    },
+    value: inputValue,
+    onText: (draft, send) => {
+      setInputValue(draft);
+      pendingSubmissionMethodRef.current = 'button';
+      if (send) void submit(draft);
+    },
+  });
+  const dictateButton = canDictate ? (
+    <DictateButton
+      start={dictation.start}
+      disabled={
+        imagesUploading || isStreamingRef.current || !!liveVoice?.textPending
+      }
+    />
+  ) : null;
+
   const renderInput = (extraClass?: string) => {
     if (
       readonlyHistory ||
@@ -930,40 +954,54 @@ export default function AskBlock({
         ref={inputWrapperRef}
         onKeyDownCapture={isLive ? undefined : handleInputKeyDownCapture}
       >
-        <div dir={isRtlLocale(hostLanguage) ? 'rtl' : 'ltr'}>
-          {isLive && liveVoice ? (
+        <div
+          dir={isRtlLocale(hostLanguage) ? 'rtl' : 'ltr'}
+          className={cn(
+            !isLive &&
+              dictateButton &&
+              dictation.phase === 'idle' &&
+              styles.dictationInput,
+          )}
+        >
+          {dictation.phase !== 'idle' ? (
+            <DictationBar dictation={dictation} />
+          ) : isLive && liveVoice ? (
             <LiveVoiceFollowUpInput
               controller={liveVoice}
               target={liveTarget}
+              dictateButton={dictateButton}
               value={inputValue}
               onChange={handleInputChange}
               onSend={method => {
                 pendingSubmissionMethodRef.current = method;
-                void handleSendCustomQuestion();
+                void submit(inputValue);
               }}
               mobile={mobileStyle}
             />
           ) : (
-            <MarkdownFlowInput
-              showImageInput={!isLive}
-              imageInput={
-                !isLive
-                  ? { ...imageInput, disabled: isStreamingRef.current }
-                  : undefined
-              }
-              disabled={isLive}
-              locale={markdownFlowLocale}
-              lang=''
-              placeholder={t('module.chat.askContent')}
-              value={inputValue}
-              onChange={handleInputChange}
-              onSend={handleSendCustomQuestion}
-              sendShortcut={mobileStyle ? 'none' : 'enter'}
-              className={cn(
-                styles.inputGroup,
-                isStreamingRef.current ? styles.isSending : '',
-              )}
-            />
+            <>
+              <MarkdownFlowInput
+                showImageInput={!isLive}
+                imageInput={
+                  !isLive
+                    ? { ...imageInput, disabled: isStreamingRef.current }
+                    : undefined
+                }
+                disabled={isLive}
+                locale={markdownFlowLocale}
+                lang=''
+                placeholder={t('module.chat.askContent')}
+                value={inputValue}
+                onChange={handleInputChange}
+                onSend={() => void submit(inputValue)}
+                sendShortcut={mobileStyle ? 'none' : 'enter'}
+                className={cn(
+                  styles.inputGroup,
+                  isStreamingRef.current ? styles.isSending : '',
+                )}
+              />
+              {dictateButton}
+            </>
           )}
         </div>
         {isLive && liveVoice ? (

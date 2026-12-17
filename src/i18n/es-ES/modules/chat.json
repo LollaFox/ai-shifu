@@ -15,6 +15,12 @@
     "entryCount": "{count, plural, one {# registro capturado en esta página} other {# registros capturados en esta página}}",
     "title": "Consola de depuración"
   },
+  "dictationCancel": "Cancelar dictado",
+  "dictationFailed": "No se pudo transcribir tu pregunta. Comprueba el micrófono e inténtalo de nuevo.",
+  "dictationPending": "Transcribiendo la pregunta",
+  "dictationRecording": "Grabando la pregunta",
+  "dictationStart": "Dictar una pregunta",
+  "dictationStop": "Detener y editar",
   "generating": "Generando ilustración...",
   "imageInputInvalid": "Añade hasta 4 imágenes JPEG, PNG o WebP de un máximo de 5 MB cada una.",
   "imageUploadFailed": "Error al subir la imagen. Inténtalo de nuevo.",

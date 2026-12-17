@@ -15,6 +15,12 @@
     "entryCount": "{count, plural, one {# log captured on this page} other {# logs captured on this page}}",
     "title": "Debug Console"
   },
+  "dictationCancel": "Cancel dictation",
+  "dictationFailed": "Couldn’t transcribe your question. Check your microphone and try again.",
+  "dictationPending": "Transcribing question",
+  "dictationRecording": "Recording question",
+  "dictationStart": "Dictate a question",
+  "dictationStop": "Stop and edit",
   "generating": "Generating illustration...",
   "imageInputInvalid": "Use up to 4 JPEG, PNG or WebP images, at most 5 MB each.",
   "imageUploadFailed": "Image upload failed. Please try again.",

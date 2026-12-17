@@ -1,4 +1,4 @@
-"""Authenticated browser-direct Gemini Live follow-up routes."""
+"""Authenticated follow-up dictation and browser-direct Gemini Live routes."""
 
 from __future__ import annotations
 
@@ -19,7 +19,10 @@ from flask import Flask, Response, request
 from flaskr.api.langfuse import get_request_id
 from flaskr.api.llm import is_live_follow_up_model_available
 from flaskr.common import llm_routing
-from flaskr.common.config import has_explicit_env_override
+from flaskr.common.config import (
+    has_explicit_env_override,
+    is_follow_up_dictation_enabled,
+)
 from flaskr.common.http import make_common_response, sensitive_body
 from flaskr.common.shifu_context import with_shifu_context
 from flaskr.i18n import get_current_language
@@ -36,6 +39,7 @@ from flaskr.service.learn.agent.lesson_source import resolve_lesson_source
 from flaskr.service.learn.ask.context import (
     build_follow_up_conversation_context,
 )
+from flaskr.service.learn.follow_up_dictation import MAX_PCM_BYTES, transcribe_recording
 from flaskr.service.learn.gemini_live_token import (
     GEMINI_LIVE_CONSTRAINED_ENDPOINT,
     GEMINI_LIVE_TOKEN_CONNECT_SECONDS,
@@ -106,7 +110,7 @@ from flaskr.service.learn.live_follow_up_session_store import (
 from flaskr.service.learn.live_follow_up_trace import LiveFollowUpTrace
 from flaskr.service.learn.models import LearnGeneratedElement, LearnProgressRecord
 from flaskr.service.learn.preview_permissions import require_shifu_preview_permission
-from flaskr.service.learn.utils_v2 import get_follow_up_info_v2
+from flaskr.service.learn.utils_v2 import FollowUpInfo, get_follow_up_info_v2
 from flaskr.service.order.consts import LEARN_STATUS_RESET
 from flaskr.service.shifu.api import get_effective_ask_provider_config
 from flaskr.service.shifu.consts import ASK_MODE_DISABLE
@@ -272,6 +276,30 @@ def _load_anchor(
     return row
 
 
+def _follow_up_info(
+    app: Flask,
+    *,
+    shifu_bid: str,
+    outline_bid: str,
+    progress_record_bid: str,
+    preview_mode: bool,
+    source: ResolvedLessonSource | None = None,
+) -> FollowUpInfo:
+    source_options = (
+        {"struct": source.structure, "allow_retired_draft": source.source.preview_mode}
+        if source is not None and source.structure is not None
+        else {}
+    )
+    return get_follow_up_info_v2(
+        app,
+        shifu_bid,
+        outline_bid,
+        progress_record_bid,
+        source.source.preview_mode if source is not None else preview_mode,
+        **source_options,
+    )
+
+
 def _resolve_live_config(
     app: Flask,
     *,
@@ -281,18 +309,13 @@ def _resolve_live_config(
     preview_mode: bool,
     source: ResolvedLessonSource | None = None,
 ) -> tuple[object, str]:
-    source_options = (
-        {"struct": source.structure, "allow_retired_draft": source.source.preview_mode}
-        if source is not None and source.structure is not None
-        else {}
-    )
-    follow_up_info = get_follow_up_info_v2(
+    follow_up_info = _follow_up_info(
         app,
-        shifu_bid,
-        outline_bid,
-        progress_record_bid,
-        source.source.preview_mode if source is not None else preview_mode,
-        **source_options,
+        shifu_bid=shifu_bid,
+        outline_bid=outline_bid,
+        progress_record_bid=progress_record_bid,
+        preview_mode=preview_mode,
+        source=source,
     )
     if follow_up_info.ask_mode == ASK_MODE_DISABLE:
         raise_param_error("follow_up")
@@ -733,6 +756,63 @@ def register_live_follow_up_routes(
     # Preloaded deployments defer process-local work to post_fork; ordinary
     # app factories prepare here without waiting for a learner request.
     init_live_follow_up_readiness(app)
+
+    @app.route(
+        path_prefix + "/shifu/<shifu_bid>/follow-up/<outline_bid>/transcription",
+        methods=["POST"],
+    )
+    @sensitive_body(max_bytes=MAX_PCM_BYTES + 64 * 1024)
+    @with_shifu_context()
+    def transcribe_follow_up(shifu_bid: str, outline_bid: str) -> Response:
+        """Authorize a draft against the same lesson and anchor as a Live session."""
+        user_bid = _request_user_bid()
+        if not user_bid:
+            raise_error("server.user.userNotLogin")
+        if not is_follow_up_dictation_enabled():
+            raise_param_error("dictation")
+        _require_allowed_origin(app)
+        preview = request.form.get("preview_mode", "false")
+        element = request.form.get("anchor_element_bid", "").strip()
+        if preview not in {"true", "false"} or not element or len(element) > 64:
+            raise_param_error("follow_up")
+        files = request.files.getlist("file")
+        if len(files) != 1 or len(request.files) != 1:
+            raise_param_error("file")
+        preview_mode = preview == "true"
+        _require_course_access(
+            app,
+            shifu_bid=shifu_bid,
+            outline_bid=outline_bid,
+            user_bid=user_bid,
+            preview_mode=preview_mode,
+        )
+        source = resolve_lesson_source(
+            app,
+            user_bid=user_bid,
+            shifu_bid=shifu_bid,
+            outline_bid=outline_bid,
+            preview_mode=preview_mode,
+        )
+        anchor = _load_anchor(
+            shifu_bid=shifu_bid,
+            outline_bid=outline_bid,
+            user_bid=user_bid,
+            anchor_element_bid=element,
+        )
+        if anchor.progress_record_bid != source.progress_record_bid:
+            raise_param_error("anchor_element_bid")
+        info = _follow_up_info(
+            app,
+            shifu_bid=shifu_bid,
+            outline_bid=outline_bid,
+            progress_record_bid=anchor.progress_record_bid,
+            preview_mode=preview_mode,
+            source=source,
+        )
+        if info.ask_mode == ASK_MODE_DISABLE:
+            raise_param_error("follow_up")
+        text = transcribe_recording(app, user_bid, files[0])
+        return make_common_response({"text": text})
 
     @app.route(path_prefix + "/live-follow-up/readiness", methods=["GET"])
     def live_follow_up_readiness_api() -> Response:
