@@ -22,6 +22,12 @@ Send submits the completed answer through the same control used for typing.
 Cancel preserves the draft and attachments. These inputs never offer Voice Chat.
 Choice-only, system, feedback, print and read-only controls are excluded.
 
+Restored answers and follow-ups can use dictation when their lesson element
+was saved. Older history can contain display-only elements with generated IDs.
+These omit `run_event_seq`, while saved elements include it even when it is
+zero. The composer keeps typing available and hides the dictation microphone
+for display-only elements. The server still verifies every anchor.
+
 ## What the learner sees
 
 | State | Input area | Microphone position | Rightmost action |

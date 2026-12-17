@@ -871,6 +871,21 @@ describe('AskBlock', () => {
     });
     afterEach(() => useEnvStore.setState({ followUpDictationEnabled: false }));
 
+    it('keeps typing available without offering dictation on a display-only anchor', () => {
+      render(
+        <AskBlock
+          {...props}
+          hasDictationAnchor={false}
+        />,
+      );
+      expect(screen.queryByLabelText(start)).toBeNull();
+      const input = screen.getByLabelText('ask-input');
+      fireEvent.change(input, { target: { value: 'My question' } });
+      expect(input).toHaveValue('My question');
+      expect(mockPermission).not.toHaveBeenCalled();
+      expect(results()).toEqual([]);
+    });
+
     it('only requests permission on click, keeps pauses in one clip and stops into the cursor without asking', async () => {
       render(<AskBlock {...props} />);
       const field = screen.getByLabelText('ask-input') as HTMLTextAreaElement;

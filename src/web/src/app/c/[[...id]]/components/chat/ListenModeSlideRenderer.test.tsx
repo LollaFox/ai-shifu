@@ -52,6 +52,40 @@ const mockIsLessonFeedbackInteractionContent = jest.fn(
   (content?: string) => content?.includes('lesson_feedback') ?? false,
 );
 
+jest.mock('@/components/follow-up-dictation/LessonAnswerDictation', () => ({
+  LessonAnswerDictation: () => <button data-testid='answer-mic' />,
+}));
+
+it.each([undefined, 1])(
+  'requires a saved anchor for restored listening answers (event %s)',
+  run_event_seq => {
+    render(
+      <ListenModeSlideRenderer
+        items={[
+          {
+            type: 'interaction',
+            content: '?[...Your nickname]',
+            element_bid: 'answer',
+            isHistory: true,
+            run_event_seq,
+            is_marker: true,
+          },
+        ]}
+        shifuBid='course'
+        lessonId='lesson'
+        mobileStyle={false}
+        chatRef={createChatRef()}
+      />,
+    );
+    const slide = getMockSlide().mock.calls.at(-1)?.[0];
+    act(() => slide.onStepChange(slide.elementList[0], 0));
+    expect(getMockSlide().mock.calls.at(-1)?.[0].showImageInput).toBe(true);
+    expect(Boolean(screen.queryByTestId('answer-mic'))).toBe(
+      run_event_seq != null,
+    );
+  },
+);
+
 it('adds pending images to the active listening answer and blocks sends during upload', () => {
   const url = '/api/storage/courses/learner-images/' + 'a'.repeat(32) + '.png';
   mockAttachedImages.push(url);

@@ -23,7 +23,10 @@ import {
 import { lessonFeedbackInteractionDefaultValueOptions } from '@/lib/lesson-feedback-interaction-defaults';
 import { resolveInteractionSubmission } from '@/lib/interaction-user-input';
 import { LessonAnswerDictation } from '@/components/follow-up-dictation/LessonAnswerDictation';
-import { liveVoiceBlocksDictation } from './live-voice-follow-up-mode';
+import {
+  hasDictationAnchor,
+  liveVoiceBlocksDictation,
+} from './live-voice-follow-up-mode';
 import { useLearnerImages } from '@/hooks/use-learner-images';
 import {
   serializeLearnerImageSubmission,
@@ -1330,9 +1333,10 @@ const ListenModeSlideRenderer = ({
   const imageTarget = currentMarkerStepElement as
     | ListenSlideElement
     | undefined;
-  const savedImages = splitInteractionImages(
-    items.find(item => item.element_bid === imageTarget?.blockBid)?.user_input,
-  ).images;
+  const answerItem = items.find(
+    item => item.element_bid === imageTarget?.blockBid,
+  );
+  const savedImages = splitInteractionImages(answerItem?.user_input).images;
   const { imageInput } = useLearnerImages(
     `${lessonId}:${imageTarget?.blockBid ?? ''}`,
     'answer',
@@ -1407,6 +1411,9 @@ const ListenModeSlideRenderer = ({
   const renderedAskElementBid = mobileStyle
     ? renderedMobileAskElementBid
     : renderedPlayerCustomAskElementBid;
+  const canDictateQuestion = hasDictationAnchor(
+    items.find(item => item.element_bid === renderedAskElementBid),
+  );
   const isAskPanelOpen = mobileStyle
     ? isMobileAskOpen
     : playerCustomActionState.isActive;
@@ -2507,6 +2514,7 @@ const ListenModeSlideRenderer = ({
       <div className='slide-player__ask-card'>
         <div className='slide-player__ask-body'>
           <AskBlock
+            hasDictationAnchor={canDictateQuestion}
             followUpMode={followUpMode}
             liveVoice={liveVoice}
             liveVoiceSurface='listen_player'
@@ -2557,6 +2565,7 @@ const ListenModeSlideRenderer = ({
                   style={isMobileAskOpen ? undefined : { display: 'none' }}
                 >
                   <AskBlock
+                    hasDictationAnchor={canDictateQuestion}
                     followUpMode={followUpMode}
                     liveVoice={liveVoice}
                     liveVoiceSurface='listen_player'
@@ -2581,6 +2590,7 @@ const ListenModeSlideRenderer = ({
                 style={isMobileAskOpen ? undefined : { display: 'none' }}
               >
                 <AskBlock
+                  hasDictationAnchor={canDictateQuestion}
                   followUpMode={followUpMode}
                   liveVoice={liveVoice}
                   liveVoiceSurface='listen_player'
@@ -2603,6 +2613,7 @@ const ListenModeSlideRenderer = ({
             : desktopAskOverlay
           : null}
         {acceptsImages &&
+          hasDictationAnchor(answerItem) &&
           imageTarget?.blockBid &&
           shifuBid &&
           lessonId &&

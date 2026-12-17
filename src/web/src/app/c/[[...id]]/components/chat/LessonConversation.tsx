@@ -118,6 +118,7 @@ import {
 } from './live-follow-up-ask-history';
 import { useLiveVoiceFollowUp } from '@/components/live-follow-up/use-live-voice-follow-up';
 import {
+  hasDictationAnchor,
   hasLiveVoiceFollowUpHistory,
   liveVoiceBlocksDictation,
   resolveFollowUpPresentationMode,
@@ -1614,6 +1615,11 @@ export const LessonConversation = ({
                       >
                         <AskBlock
                           isExpanded={item.isAskExpanded}
+                          hasDictationAnchor={hasDictationAnchor(
+                            itemByGeneratedBid.get(
+                              item.parent_element_bid || '',
+                            ),
+                          )}
                           readonlyHistory={
                             isLiveVoiceFollowUpConfigured &&
                             !isLiveVoiceFollowUpSupported
@@ -1824,6 +1830,7 @@ export const LessonConversation = ({
                         answerCourseId={shifuBid}
                         answerLessonId={
                           isCourseInteraction &&
+                          hasDictationAnchor(item) &&
                           !isOutputInProgress &&
                           !liveVoiceBlocksDictation(liveVoiceFollowUp)
                             ? resolvedLessonId

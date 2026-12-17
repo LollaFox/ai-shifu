@@ -74,6 +74,7 @@ export interface AskBlockProps {
   className?: string;
   isExpanded?: boolean;
   readonlyHistory?: boolean;
+  hasDictationAnchor?: boolean;
   printMode?: boolean;
   forceDesktopSlidePanel?: boolean;
   shifu_bid: string;
@@ -95,6 +96,7 @@ export default function AskBlock({
   className,
   isExpanded = undefined,
   readonlyHistory = false,
+  hasDictationAnchor = true,
   printMode = false,
   forceDesktopSlidePanel = false,
   shifu_bid,
@@ -902,6 +904,7 @@ export default function AskBlock({
   const dictationEnabled = useEnvStore(state => state.followUpDictationEnabled);
   const canDictate =
     dictationEnabled &&
+    hasDictationAnchor &&
     expanded &&
     !readonlyHistory &&
     !printMode &&

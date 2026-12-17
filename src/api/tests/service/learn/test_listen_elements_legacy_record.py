@@ -189,6 +189,10 @@ def test_binds_audio_positions_to_persisted_speakable_text_rows(
     assert [element.element_type for element in result.elements] == [
         ElementType.TEXT
     ] * len(texts)
+    # Dictation distinguishes saved anchors from display-only history by this field.
+    assert [item["run_event_seq"] for item in result.__json__()["elements"]] == list(
+        range(1, len(texts) + 1)
+    )
     assert [element.content_text for element in result.elements] == [
         text for text, _ in texts
     ]
@@ -310,6 +314,7 @@ def test_keeps_interaction_user_input(legacy_app: Flask) -> None:
     assert element.is_renderable is False
     assert element.payload is not None
     assert element.payload.user_input == "agree"
+    assert "run_event_seq" not in result.__json__()["elements"][0]
 
 
 def test_emits_ask_and_answer_with_anchor_for_follow_up_blocks(
