@@ -322,7 +322,7 @@ export const useLessonTree = (routeCourseId?: string) => {
               is_paid: c.is_paid,
               has_content_update_for_current_user:
                 c.has_content_update_for_current_user,
-              live_provider: c.live_provider,
+              ...(c.live_provider && { live_provider: c.live_provider }),
               follow_up_mode:
                 c.follow_up_mode === 'live_voice' ||
                 c.follow_up_mode === 'disabled'

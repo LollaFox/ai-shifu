@@ -129,7 +129,7 @@
   "inputKeywords": "Geben Sie ein Stichwort ein und drücken Sie Enter",
   "keywords": "Kurs-Schlüsselbegriffe",
   "liveModelLabel": "Live-Modell",
-  "liveVoiceDescription": "Wähle eine Stimme für das ausgewählte Live-Modell.",
+  "liveVoiceDescription": "Wählen Sie eine Stimme für das ausgewählte Live-Modell.",
   "liveVoiceLabel": "Live-Gesprächsstimme",
   "liveVoicePreviewHint": "Speichern Sie zuerst die Einstellungen. Klicken Sie dann in der Kursvorschau auf „Nachfragen“, um den vollständigen Sprachdialog auszuprobieren.",
   "liveVoiceStyles": {

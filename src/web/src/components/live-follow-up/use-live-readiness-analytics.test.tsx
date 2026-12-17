@@ -148,6 +148,12 @@ it.each(['openai', 'google'] as const)(
       initialProps: { ...input, liveProvider, state: 'busy' as const },
     });
     rerender({ ...input, liveProvider, state: 'busy' });
+    // Resolving a different attempt provider does not open a new panel.
+    rerender({
+      ...input,
+      liveProvider: liveProvider === 'google' ? 'openai' : 'google',
+      state: 'busy',
+    });
     expect(trackEvent.mock.calls).toEqual([
       [
         'learner_voice_follow_up_readiness',
