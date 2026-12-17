@@ -16,8 +16,9 @@
     "title": "Debug Console"
   },
   "dictationCancel": "Cancel dictation",
-  "dictationFailed": "Couldn’t transcribe your question. Check your microphone and try again.",
+  "dictationFailed": "Couldn’t transcribe your question. Try again or type your question.",
   "dictationPending": "Transcribing question",
+  "dictationPreparing": "Preparing microphone",
   "dictationRecording": "Recording question",
   "dictationStart": "Dictate a question",
   "dictationStop": "Stop and edit",

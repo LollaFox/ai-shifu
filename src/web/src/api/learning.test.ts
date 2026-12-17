@@ -65,6 +65,7 @@ it('uploads a single bounded dictation clip with its anchor through the request 
     new Blob(['audio'], { type: 'audio/pcm' }),
     signal,
   );
+  expect(request.post).toHaveBeenCalledTimes(1);
   expect(request.post).toHaveBeenCalledWith(
     '/api/learn/shifu/s/follow-up/o/transcription',
     expect.any(FormData),

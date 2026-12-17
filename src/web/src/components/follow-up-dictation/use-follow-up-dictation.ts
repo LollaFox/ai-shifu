@@ -21,6 +21,7 @@ type Attempt = {
   finish: (action: Action) => void;
 };
 
+const DICTATION_RATE_LIMITED = 4024;
 const MAX_SECONDS = 120;
 const MAX_BYTES = MAX_SECONDS * 16000 * 2;
 
@@ -148,7 +149,11 @@ export function useFollowUpDictation({
           title:
             error instanceof DOMException && error.name === 'NotAllowedError'
               ? t('module.chat.liveVoiceErrors.microphone_denied')
-              : t('module.chat.dictationFailed'),
+              : error instanceof Error &&
+                  'code' in error &&
+                  error.code === DICTATION_RATE_LIMITED
+                ? t('server.learn.dictationRateLimited')
+                : t('module.chat.dictationFailed'),
         });
       }
     };
@@ -181,8 +186,8 @@ export function useFollowUpDictation({
         };
         end('success');
         deliver.current(draft, intent === 'send');
-      } catch {
-        end('failed');
+      } catch (error) {
+        end('failed', error);
       }
     };
     const onInputFrame = (frame: ArrayBuffer) => {

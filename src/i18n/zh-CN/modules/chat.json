@@ -16,8 +16,9 @@
     "title": "调试控制台"
   },
   "dictationCancel": "取消语音输入",
-  "dictationFailed": "无法转写问题，请检查麦克风后重试。",
+  "dictationFailed": "无法转写问题。请重试或直接输入问题。",
   "dictationPending": "正在转写问题",
+  "dictationPreparing": "正在准备麦克风",
   "dictationRecording": "正在录音",
   "dictationStart": "语音输入问题",
   "dictationStop": "停止录音并编辑",

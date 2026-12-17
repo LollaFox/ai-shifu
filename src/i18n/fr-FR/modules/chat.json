@@ -16,8 +16,9 @@
     "title": "Console de débogage"
   },
   "dictationCancel": "Annuler la dictée",
-  "dictationFailed": "Impossible de transcrire votre question. Vérifiez votre microphone et réessayez.",
+  "dictationFailed": "Impossible de transcrire votre question. Réessayez ou saisissez votre question.",
   "dictationPending": "Transcription de la question",
+  "dictationPreparing": "Préparation du microphone",
   "dictationRecording": "Enregistrement de la question",
   "dictationStart": "Dicter une question",
   "dictationStop": "Arrêter et modifier",

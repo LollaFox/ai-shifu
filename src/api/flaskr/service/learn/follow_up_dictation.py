@@ -38,7 +38,7 @@ def _reserve_recording(app: Flask, user_bid: str) -> None:
             key = f"{prefix}:{scope}"
             counter.set(key, 0, ex=7200, nx=True)
             if counter.incr(key) > limit:
-                raise_error("server.common.operationFailed")
+                raise_error("server.learn.dictationRateLimited")
     except (CacheUnavailableError, RedisError):
         raise_error("server.common.operationFailed")
 

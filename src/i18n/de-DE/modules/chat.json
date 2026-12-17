@@ -16,8 +16,9 @@
     "title": "Debug-Konsole"
   },
   "dictationCancel": "Diktat abbrechen",
-  "dictationFailed": "Die Frage konnte nicht transkribiert werden. Prüfe dein Mikrofon und versuche es erneut.",
+  "dictationFailed": "Die Frage konnte nicht transkribiert werden. Versuchen Sie es erneut oder geben Sie Ihre Frage ein.",
   "dictationPending": "Frage wird transkribiert",
+  "dictationPreparing": "Mikrofon wird vorbereitet",
   "dictationRecording": "Frage wird aufgenommen",
   "dictationStart": "Frage diktieren",
   "dictationStop": "Stoppen und bearbeiten",

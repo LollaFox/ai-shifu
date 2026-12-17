@@ -909,6 +909,11 @@ export default function AskBlock({
       (!!liveVoice &&
         !liveVoice.microphonePending &&
         liveVoice.microphoneMode === 'off' &&
+        // A typed exchange can leave Live open. Wait for the teacher to
+        // finish before taking audio ownership for another written question.
+        (!liveVoice.open ||
+          liveVoice.state === 'ended' ||
+          liveVoice.state === 'listening') &&
         (liveVoice.readiness === 'ready' ||
           (liveVoice.anchorElementBid === element_bid &&
             liveVoice.state !== 'ended'))));

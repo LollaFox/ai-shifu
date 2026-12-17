@@ -151,9 +151,34 @@ def test_no_paid_request_on_rejection(
         "origin": {"origin": "https://elsewhere.invalid"},
         "preview": {"preview_mode": "maybe"},
     }
-    with pytest.raises(AppError):
+    with pytest.raises(AppError) as exc:
         upload(client, **overrides.get(case, {}))
+    if case in {"rate", "site"}:
+        assert exc.value.code == 4024
     send.assert_not_called()
+
+
+def test_gateway_preserves_origin_port_and_rejects_another_port(
+    setup: RouteSetup,
+) -> None:
+    client, _, send = setup
+    origin = "http://localhost:8080"
+
+    def submit(request_origin: str) -> HTTPResponse:
+        return client.post(
+            URL,
+            base_url=origin,
+            headers={"Origin": request_origin, "X-Forwarded-Proto": "http"},
+            data={
+                "anchor_element_bid": "block",
+                "file": (io.BytesIO(PCM), "input.pcm", "audio/pcm"),
+            },
+        )
+
+    assert submit(origin).get_json()["data"]["text"] == "A question?"
+    with pytest.raises(AppError):
+        submit("http://localhost:8081")
+    send.assert_called_once()
 
 
 def test_paid_attempts_count_provider_errors_and_reset_on_the_hour(

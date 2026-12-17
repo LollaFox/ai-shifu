@@ -1,4 +1,4 @@
-import { useEffect, useRef, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { ArrowUp, Loader2, Mic, Square, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { useFollowUpDictation } from './use-follow-up-dictation';
@@ -81,6 +81,20 @@ export function DictationBar({ dictation }: { dictation: Dictation }) {
   const { t } = useTranslation();
   const { phase, cancel, finish, levels } = dictation;
   const recording = phase === 'recording';
+  const discardRef = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    // Both manual and automatic Stop remove the focused action. Keep the
+    // keyboard on Cancel unless the learner has moved to another control.
+    if (phase !== 'transcribing') return;
+    const discard = discardRef.current;
+    const focused = document.activeElement;
+    if (
+      focused === document.body ||
+      discard?.parentElement?.contains(focused)
+    ) {
+      discard?.focus({ preventScroll: true });
+    }
+  }, [phase]);
   return (
     <div
       className={styles.bar}
@@ -99,12 +113,13 @@ export function DictationBar({ dictation }: { dictation: Dictation }) {
         {recording
           ? t('module.chat.dictationRecording')
           : phase === 'starting'
-            ? t('module.chat.dictationStart')
+            ? t('module.chat.dictationPreparing')
             : t('module.chat.dictationPending')}
       </span>
       <button
         type='button'
         className={styles.discard}
+        ref={discardRef}
         autoFocus
         aria-label={t('module.chat.dictationCancel')}
         onClick={cancel}

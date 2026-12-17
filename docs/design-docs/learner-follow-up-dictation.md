@@ -27,21 +27,27 @@ The waveform responds only to the learner's microphone. A pause leaves the
 recording open. The outlined X on the left discards the recording and restores
 the draft and cursor selection. During transcription, X cancels delivery of
 the result, including a pending Send. The square stops recording and returns
-editable text. The
-arrow records the learner's intent to send, waits for the complete transcript
-and submits it through the usual text path. A learner who needs to check a
-name or a formula can use Stop first.
+editable text. The arrow waits for the complete transcript and submits it
+through the usual text path. A learner who needs to check a name or a
+formula can use Stop first.
 
 Starting Voice Chat hides Dictate. Muting leaves the teacher audible and keeps
 Dictate hidden. Ending the conversation restores the outline mic. A lesson
 that accepts only written questions can offer dictation without a Voice Chat
 button. Dictating alone never asks the teacher a question.
 
+A typed exchange can keep the Live session open with the microphone off.
+Hide Dictate while Live connects, reconnects or speaks. Restore it for the
+next written question when the teacher finishes and voice input is off.
+During microphone setup the screen reader reports preparation. Recording
+starts only after permission and audio setup succeed. Stop and Send move
+focus to the discard button during transcription.
+
 ## Integration and recovery
 
 - Keep the draft in `AskBlock.tsx`. Preserve images and snapshot the cursor,
-  current text and lesson location before switching the input to the recording bar. Insert
-  the transcript at the cursor. Preserve the rest of the text and attachments.
+  current text and lesson location before showing the recording bar. Insert
+  the transcript at the cursor and preserve the rest of the draft.
   A typed “Why does” followed by a dictated “ice float?” should produce one
   question, “Why does ice float?”.
 - Pass the combined text directly to the existing submission handler when the
@@ -89,8 +95,9 @@ UTC hour. Each accepted Stop or Send upload reserves one attempt before the
 provider call. At two minutes the browser automatically takes the Stop path
 and returns editable text. Sending that draft later requires no second upload.
 Discarding before upload costs no attempt. Cancellation after admission and
-provider failures still count. These counters bound calls, independent of
-OpenAI's own account limits or billing.
+provider failures still count. Error code `4024` indicates that either hourly
+limit was reached. The learner can type immediately or retry next hour.
+These counters apply independently of OpenAI's account limits and billing.
 
 Use shared Redis to enforce the limits across workers. A configured Redis
 failure blocks transcription. When Redis is disabled, the in-memory counters

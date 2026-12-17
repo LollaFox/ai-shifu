@@ -981,6 +981,85 @@ describe('AskBlock', () => {
       expect(screen.getByLabelText(start)).toBeEnabled();
     });
 
+    it('waits for the teacher and session setup, then allows a typed follow-up with the mic off', () => {
+      const live = mockLiveVoiceController({
+        open: true,
+        anchorElementBid: 'element-1',
+        microphoneMode: 'off',
+      });
+      const composer = (state: typeof live.state) => (
+        <AskBlock
+          {...props}
+          followUpMode='live_voice'
+          liveVoice={{ ...live, state }}
+        />
+      );
+      const view = render(composer('connecting'));
+      for (const state of ['connecting', 'speaking', 'reconnecting'] as const) {
+        view.rerender(composer(state));
+        expect(screen.queryByLabelText(start)).toBeNull();
+      }
+      view.rerender(composer('listening'));
+      expect(screen.getByLabelText(start)).toBeEnabled();
+      expect(mockPermission).not.toHaveBeenCalled();
+    });
+
+    it('announces preparation before permission and keeps keyboard focus on Cancel after Stop', async () => {
+      let grant!: (stream: unknown) => void;
+      mockPermission.mockReturnValueOnce(
+        new Promise(resolve => {
+          grant = resolve;
+        }),
+      );
+      mockTranscribe.mockReturnValueOnce(new Promise(() => {}));
+      render(<AskBlock {...props} />);
+      fireEvent.click(screen.getByLabelText(start));
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'module.chat.dictationPreparing',
+      );
+      expect(screen.queryByLabelText(stop)).toBeNull();
+      await act(async () =>
+        grant({
+          getTracks: () => [{ stop: micStop }],
+          getAudioTracks: () => [],
+        }),
+      );
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'module.chat.dictationRecording',
+      );
+      input(new Int16Array(16000).fill(2048).buffer);
+      const button = screen.getByLabelText(stop);
+      button.focus();
+      await userEvent.setup().keyboard('{Enter}');
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'module.chat.dictationPending',
+      );
+      const discard = screen.getByLabelText('module.chat.dictationCancel');
+      expect(discard).toHaveFocus();
+      fireEvent.click(discard);
+      expect(mockGetRunMessage).not.toHaveBeenCalled();
+    });
+
+    it('explains an hourly limit separately and keeps the draft', async () => {
+      mockTranscribe.mockRejectedValueOnce(
+        Object.assign(new Error('quota'), { code: 4024 }),
+      );
+      render(<AskBlock {...props} />);
+      fireEvent.change(screen.getByLabelText('ask-input'), {
+        target: { value: 'unsent' },
+      });
+      await speak();
+      fireEvent.click(screen.getByLabelText(send));
+      await waitFor(() =>
+        expect(toast).toHaveBeenCalledWith({
+          variant: 'destructive',
+          title: 'server.learn.dictationRateLimited',
+        }),
+      );
+      expect(screen.getByLabelText('ask-input')).toHaveValue('unsent');
+      expect(mockGetRunMessage).not.toHaveBeenCalled();
+    });
+
     it('discards the recording with the left X and restores the draft without uploading', async () => {
       render(<AskBlock {...props} />);
       fireEvent.change(screen.getByLabelText('ask-input'), {
@@ -1029,6 +1108,42 @@ describe('AskBlock', () => {
       expect(screen.getByLabelText('ask-input')).toHaveValue('');
       expect(mockGetRunMessage).not.toHaveBeenCalled();
       expect(results()).toHaveLength(2);
+    });
+
+    it('stops at two minutes even when the microphone sends no more frames', async () => {
+      jest.useFakeTimers({
+        doNotFake: ['requestAnimationFrame', 'cancelAnimationFrame'],
+      });
+      try {
+        let complete!: (response: { text: string }) => void;
+        mockTranscribe.mockReturnValueOnce(
+          new Promise(resolve => {
+            complete = resolve;
+          }),
+        );
+        render(<AskBlock {...props} />);
+        await act(async () => {
+          fireEvent.click(screen.getByLabelText(start));
+        });
+        screen.getByLabelText(stop).focus();
+        input(new Int16Array(16000).fill(2048).buffer);
+        await act(async () => {
+          await jest.advanceTimersByTimeAsync(119999);
+        });
+        expect(mockTranscribe).not.toHaveBeenCalled();
+        await act(async () => {
+          await jest.advanceTimersByTimeAsync(1);
+        });
+        expect(mockTranscribe).toHaveBeenCalledTimes(1);
+        expect(
+          screen.getByLabelText('module.chat.dictationCancel'),
+        ).toHaveFocus();
+        await act(async () => complete({ text: 'ice float?' }));
+        expect(screen.getByLabelText('ask-input')).toHaveValue('ice float?');
+        expect(mockGetRunMessage).not.toHaveBeenCalled();
+      } finally {
+        jest.useRealTimers();
+      }
     });
 
     it('returns a full two-minute recording for editing without sending it', async () => {

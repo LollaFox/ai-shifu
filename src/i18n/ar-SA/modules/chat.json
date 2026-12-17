@@ -16,8 +16,9 @@
     "title": "وحدة تحكم تصحيح الأخطاء"
   },
   "dictationCancel": "إلغاء الإملاء",
-  "dictationFailed": "تعذّر تحويل سؤالك إلى نص. تحقّق من الميكروفون وحاول مرة أخرى.",
+  "dictationFailed": "تعذّر تحويل سؤالك إلى نص. حاول مرة أخرى أو اكتب سؤالك.",
   "dictationPending": "جارٍ تحويل السؤال إلى نص",
+  "dictationPreparing": "جارٍ تجهيز الميكروفون",
   "dictationRecording": "جارٍ تسجيل السؤال",
   "dictationStart": "إملاء سؤال",
   "dictationStop": "إيقاف التسجيل والتعديل",

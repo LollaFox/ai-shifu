@@ -16,8 +16,9 @@
     "title": "Consola de depuración"
   },
   "dictationCancel": "Cancelar dictado",
-  "dictationFailed": "No se pudo transcribir tu pregunta. Comprueba el micrófono e inténtalo de nuevo.",
+  "dictationFailed": "No se pudo transcribir tu pregunta. Inténtalo de nuevo o escribe tu pregunta.",
   "dictationPending": "Transcribiendo la pregunta",
+  "dictationPreparing": "Preparando el micrófono",
   "dictationRecording": "Grabando la pregunta",
   "dictationStart": "Dictar una pregunta",
   "dictationStop": "Detener y editar",
