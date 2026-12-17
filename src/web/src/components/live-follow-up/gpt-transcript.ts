@@ -7,7 +7,11 @@ type Fragment = {
   type: 'session.input_transcript.delta' | 'session.output_transcript.delta';
   event_id?: string;
 };
-type Caption = Fragment & { heard: boolean };
+type Caption = Fragment & {
+  heard: boolean;
+  receivedAt?: number;
+  lastSpeechAt?: number;
+};
 
 const isInput = (item: Fragment) =>
   item.type === 'session.input_transcript.delta';
@@ -20,6 +24,7 @@ export class GptTranscript {
   private floor = -1;
   private playback: Array<{ from: number; to: number }> = [];
   private playing = false;
+  private playbackLag?: number;
   private cuts: number[] = [];
   private previous = '';
   private hadExchange = false;
@@ -33,7 +38,7 @@ export class GptTranscript {
     return this.hadExchange;
   }
 
-  caption(event: Fragment) {
+  caption(event: Fragment, receivedAt?: number, lastSpeechAt?: number) {
     if (
       !event ||
       (!isInput(event) && event.type !== 'session.output_transcript.delta') ||
@@ -61,7 +66,7 @@ export class GptTranscript {
       );
     }
     const heard = !isInput(event) && this.playedThrough(event) >= event.end_ms;
-    this.fragments.push({ ...event, heard });
+    this.fragments.push({ ...event, heard, receivedAt, lastSpeechAt });
     this.fragments.sort(
       (a, b) =>
         a.start_ms - b.start_ms || Number(isInput(b)) - Number(isInput(a)),
@@ -72,19 +77,44 @@ export class GptTranscript {
   // Match each caption to its own interval. A later answer cannot supply
   // evidence of playback for a caption in an earlier silent gap.
   private playedThrough(f: Fragment, limit = f.end_ms) {
+    // Captions are quantized. A word can land in the following audio
+    // frame, especially in a slowly spoken reply. Bound the alignment to a
+    // single caption interval and the measured clock offset. Never move a cut.
+    const slack = Math.min(this.playbackLag ?? 0, f.end_ms - f.start_ms);
+    const latest = limit < f.end_ms ? limit : limit + slack;
     for (let i = this.playback.length - 1; i >= 0; i--) {
       const span = this.playback[i];
       if (span.to < f.start_ms) break;
-      if (span.from <= limit) return span.to;
+      if (span.from <= latest) return span.to;
     }
     return -1;
   }
 
-  sample(now: number, audible: boolean, windowMs: number) {
+  mediaTime(local: number) {
+    return local - (this.playbackLag ?? 0);
+  }
+
+  sample(local: number, audible: boolean, windowMs: number) {
     if (!audible) {
       this.playing = false;
       return;
     }
+    // The provider timestamps inference. The RTP decoder can play the same
+    // speech substantially later. Measure that offset at the first audible
+    // onset. Only use a pending caption while its observed delivery lag can
+    // explain the gap, never stretch the clock to include stale captions.
+    if (this.playbackLag === undefined) {
+      const first = this.fragments.find(
+        f =>
+          !isInput(f) &&
+          f.receivedAt !== undefined &&
+          local - f.receivedAt <= f.receivedAt - f.start_ms + windowMs,
+      );
+      this.playbackLag = first
+        ? Math.max(0, local - windowMs / 2 - first.start_ms)
+        : 0;
+    }
+    const now = this.mediaTime(local);
     if (!this.playing) {
       this.playback.push({
         from: Math.max(now - windowMs, this.floor + 1),
@@ -137,12 +167,20 @@ export class GptTranscript {
   private turns(ending = false) {
     const turns: Array<LiveTurnCommit & { start: number }> = [];
     let turn: (typeof turns)[number] | undefined;
+    let answerStart = Infinity;
     for (const f of this.fragments) {
       const input = isInput(f);
+      // A teacher caption can overlap the last syllable of a question
+      // before the speaker even starts. Punctuation alone is never a new
+      // question. Keep the two speakers ordered by their session times.
+      const spokenAfterAnswer =
+        turn?.playedAnswerTranscript &&
+        (f.lastSpeechAt ?? f.receivedAt ?? Infinity) >= answerStart &&
+        /[\p{L}\p{N}]/u.test(f.delta);
       if (
         input &&
         (!turn ||
-          turn.playedAnswerTranscript ||
+          spokenAfterAnswer ||
           this.cuts.some(c => c > turn!.start && c <= f.start_ms))
       ) {
         turn = {
@@ -156,14 +194,17 @@ export class GptTranscript {
           usageMetadata: null,
         };
         turns.push(turn);
+        answerStart = Infinity;
       }
       if (!turn) continue;
       if (input) turn.userTranscript += f.delta;
       else if (!this.cuts.some(c => turn!.start < c && c <= f.start_ms)) {
         const text = this.heardText(f, ending);
         if (!text) continue;
-        if (!turn.playedAnswerTranscript)
+        if (!turn.playedAnswerTranscript) {
+          answerStart = f.start_ms + (this.playbackLag ?? 0);
           turn.latencyMs = Math.max(0, Math.round(f.start_ms - turn.start));
+        }
         turn.playedAnswerTranscript += text;
         turn.fullAnswerTranscript = turn.playedAnswerTranscript;
       }

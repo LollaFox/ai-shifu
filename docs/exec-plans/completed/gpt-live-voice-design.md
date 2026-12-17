@@ -18,9 +18,9 @@ Give learners the same Start, microphone mute and End controls with either Live 
 - [x] 2026-12-17 02:12 UTC — Began [implementation of #34](https://github.com/LollaFox/ai-shifu/issues/34). Defined the provider analytics contract and captured the UI base type-check results.
 - [x] 2026-12-17 02:19 UTC — Added the course picker, provider-specific admission and history filtering. Verified GPT-only and Gemini-only configurations with simulated credentials.
 - [x] 2026-12-17 02:35 UTC — Verified settings, provider-scoped context, account ownership and real voice controls in Chromium. Repeated interruption checks against a loopback peer.
-- [x] 2026-12-17 02:36 UTC — Reviewed the prototype acceptance scope. Production rollout and paid acceptance remain excluded under [#34](https://github.com/LollaFox/ai-shifu/issues/34).
-
+- [x] 2026-12-17 02:36 UTC — Completed the initial offline acceptance scope of [#34](https://github.com/LollaFox/ai-shifu/issues/34).
 - [x] 2026-12-17 02:50 UTC — Addressed the code review of `ded73b121`. Rechecked playback intervals, manual restart, admission ownership, recovery of outstanding writes and analytics with simulated peers.
+- [x] 2026-12-17 03:00 UTC — Ran four approved paid GPT sessions with synthetic speech. Corrected the timing issues from the first two and verified both cases on fresh connections.
 
 ## Surprises & Discoveries
 
@@ -98,8 +98,35 @@ server's remaining lifetime, so a delayed response can shorten a call by
 up to the request duration. Neither pause nor microphone mute extends it.
 
 The focused server, Redis, settings and browser checks used synthetic providers.
-No paid connection, deployment or typed-question acceptance was performed.
-The base web type check has eight diagnostics in existing tests.
+The base web type check has eight diagnostics in existing tests. Deployment
+and typed-question acceptance remain outside this work.
+
+### Paid voice checks
+
+Use a separate development credential only when paid traffic is authorized.
+In a temporary Chromium harness, mount the existing Live composer, substitute a
+synthetic microphone and capture the turn report in memory. Pass each fresh
+offer once through the server's GPT adapter with the selected voice and a
+short arithmetic lesson. Keep the API key on the server. The owner,
+heartbeat and persistence endpoints in this smoke check were local test
+doubles. The OpenAI exchange, media track and captions were real.
+
+1. With Marin, play a spoken request to add two and three. Check for audible
+   speech, one paired turn with the answer five, then End and a stopped track.
+2. With Cedar, ask for a slow count from one through six. Mute as the answer
+   begins. Check for continuing speaker output, all six numbers together in
+   one answer and a stopped track after End while muted.
+
+Both initial connections delivered sound. In the first call, the provider
+caption timestamp led local playback by about 1.3 seconds. The initial
+transcript omitted the answer. In the second, a trailing learner caption
+split the question and some words fell outside the sampled playback windows.
+The browser now measures the clock offset on first audible output, allows
+for caption granularity and uses microphone activity to distinguish a new
+question. Both fresh verification calls produced the expected paired turn.
+The offline timing cases are in
+[`gpt-transcript.test.ts`](../../../src/web/src/components/live-follow-up/gpt-transcript.test.ts).
+This check did not exercise a physical microphone or a deployed database.
 
 ## Context and Orientation
 
