@@ -37,7 +37,6 @@ export class GptPeer {
   private blocked = false;
 
   private speaking = false;
-  private lastSpeechAt?: number;
   private resumedAt = 0;
   private waitingForSpeech = false;
   private discardFrom = Infinity;
@@ -66,10 +65,9 @@ export class GptPeer {
       this.teacher.source.connect(this.speaker);
     };
     this.rtc.onconnectionstatechange = () => {
-      if (
-        ['disconnected', 'failed', 'closed'].includes(this.rtc.connectionState)
-      )
-        this.failed();
+      // A transient disconnect can clear on this same peer without a retry.
+      const state = this.rtc.connectionState;
+      if (state === 'failed' || state === 'closed') this.failed();
     };
     this.channel.onerror = this.channel.onclose = this.failed;
     this.channel.onmessage = e => {
@@ -95,15 +93,19 @@ export class GptPeer {
         return;
       // A delayed input caption must never cut its own teacher reply.
       // Only a fresh microphone onset interrupts the speaker.
+      // Store cuts in local time. The first output caption can establish
+      // the playback offset after an interruption has already ended.
       if (
         event.type === 'session.output_transcript.delta' &&
-        (event.start_ms >= this.discardFrom ||
+        (event.start_ms >= this.transcript.mediaTime(this.discardFrom) ||
           this.discarded.some(
-            span => event.start_ms >= span.from && event.start_ms <= span.to,
+            span =>
+              event.start_ms >= this.transcript.mediaTime(span.from) &&
+              event.start_ms <= this.transcript.mediaTime(span.to),
           ))
       )
         return;
-      this.transcript.caption(event, this.elapsed(), this.lastSpeechAt);
+      this.transcript.caption(event, this.elapsed());
     };
   }
 
@@ -122,12 +124,12 @@ export class GptPeer {
     return this.mic?.enabled === false;
   }
 
-  private silence(at: number) {
+  private silence(local: number) {
     this.speaker.gain.value = 0;
     this.blocked = true;
     this.audible = false;
-    this.discardFrom = at;
-    this.transcript.interrupt(at);
+    this.discardFrom = local;
+    this.transcript.interrupt(local);
   }
 
   private sample = () => {
@@ -136,15 +138,13 @@ export class GptPeer {
     const input = this.mic?.enabled ? (this.learner?.read() ?? 0) : 0;
     const output = this.teacher?.read() ?? 0;
     const local = this.elapsed();
-    const now = this.transcript.mediaTime(local);
     // Detect a new local utterance without waiting for a remote caption.
     // Continuous learner speech must still allow a spoken acknowledgment.
     // Use the higher threshold for onset and the lower for release. A soft
     // leading frame cannot consume the onset before we cut the speaker.
     const speaking = input > (this.speaking ? 0.015 : 0.025);
-    if (speaking && !this.speaking && this.audible) this.silence(now);
+    if (speaking && !this.speaking && this.audible) this.silence(local);
     this.speaking = speaking;
-    if (speaking) this.lastSpeechAt = local;
     // Wait for an actual break in the incoming signal. Never resume a
     // discarded answer merely because a delay elapsed.
     if (speaking) this.waitingForSpeech = false;
@@ -156,14 +156,19 @@ export class GptPeer {
       !speaking &&
       output <= 0.004
     ) {
-      this.discarded.push({ from: this.discardFrom, to: now });
+      this.discarded.push({ from: this.discardFrom, to: local });
       this.discardFrom = Infinity;
       this.blocked = false;
       this.speaker.gain.value = 1;
     }
     this.audible =
       !this.blocked && output > 0.004 && this.context.state === 'running';
-    this.transcript.sample(local, this.audible, this.teacher?.windowMs ?? 0);
+    this.transcript.sample(
+      local,
+      this.audible,
+      this.teacher?.windowMs ?? 0,
+      speaking,
+    );
     this.level = Math.min(1, Math.max(input, this.audible ? output : 0) * 5);
   };
 
@@ -237,13 +242,12 @@ export class GptPeer {
     this.learner = undefined;
     this.level = 0;
     this.speaking = false;
-    this.lastSpeechAt = undefined;
     this.audible = false;
   }
   pause() {
     this.paused = true;
     this.waitingForSpeech = true;
-    this.discardFrom = this.transcript.mediaTime(this.elapsed());
+    this.discardFrom = this.elapsed();
     this.discarded = [];
     this.blocked = true;
     this.release();

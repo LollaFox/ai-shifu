@@ -60,7 +60,9 @@ Never collect audio, captions, model responses, SDP, credentials or device IDs.
 
 Count each successful save once. A blocked Start is a readiness exposure
 (`busy`, once per panel opening like other states), outside the connection
-denominator. An accepted GPT Start counts one attempt and one terminal result.
+denominator. If the service is ready but the session owner cannot be
+confirmed, keep Start disabled and report `checking` until the next probe.
+An accepted GPT Start counts one attempt and one terminal result.
 An applied mute toggle counts once, including unmute. Explicit resume reuses
 the connection. Count one end per connected session including a paused session.
 Use `timeout` for scheduled expiry and `connection_error` for a dropped peer.
@@ -83,8 +85,9 @@ The restricted GPT WebRTC channel never accepts keyboard questions.
 To measure whether learners use temporary mute while staying in voice chat,
 the adoption report counts `learner_voice_follow_up_mute_change` by `muted`
 in UTC daily and rolling seven-day windows. Emit once per applied user toggle
-on an attached microphone, with only the four common fields and the new
-boolean state. Users can mute during setup or renewal, but can only unmute
+on an attached microphone. Send only `shifu_bid`, `outline_bid`, `learning_mode`,
+`surface`, the optional `live_provider` and the boolean `muted`.
+Users can mute during setup or renewal, but can only unmute
 after setup completes. Include guests and members in read and listen modes. Exclude
 preview, classroom, disabled or inactive controls, and automatic changes during
 editing, reconnect, pause or teardown. This synchronous state change has no
@@ -165,8 +168,10 @@ Live panels, including panels that never start a connection. Each mounted
 AskBlock retains a set of observed states per opening and course/lesson/anchor/
 surface. The first visible state has `initial=true`; each subsequently observed
 state is emitted once with `initial=false`. Polling, repeated states, StrictMode
-effects and rerenders do not inflate counts. Closing, unmounting, or changing
-that scope starts a new exposure unit. Background-only states are not observed;
+effects and rerenders do not inflate counts. Provider attribution reflects what
+the panel knew at the time of each exposure. A provider update alone does
+not count the same state twice. Closing, unmounting, or changing that scope
+starts a new exposure unit. Background-only states are not observed;
 foregrounding can report the current state without resetting deduplication.
 An active same-anchor connection reports `ready` even if a background service
 probe is unready, matching the input's readiness bypass. Other disabling reasons

@@ -1,36 +1,154 @@
 import { GptTranscript } from './gpt-transcript';
 
+function conversation() {
+  const show = jest.fn();
+  const save = jest.fn();
+  const transcript = new GptTranscript(show, save);
+  const caption = (
+    role: 'input' | 'output',
+    delta: string,
+    start_ms: number,
+    arrival: number,
+    end_ms = start_ms + 200,
+  ) =>
+    transcript.caption(
+      {
+        type:
+          role === 'input'
+            ? 'session.input_transcript.delta'
+            : 'session.output_transcript.delta',
+        delta,
+        start_ms,
+        end_ms,
+      },
+      arrival,
+    );
+  return { transcript, show, save, caption };
+}
+
+// The counting probe's microphone clip ends 2.132 seconds into the call,
+// before the teacher is audible. Its final caption can arrive much later.
+const countingClipEnd = 2132;
+
 describe('GPT spoken transcript', () => {
-  it('aligns delayed WebRTC playback with the provider clock without splitting the end of the question', () => {
-    const save = jest.fn();
-    const transcript = new GptTranscript(jest.fn(), save);
-    const caption = (
-      role: 'input' | 'output',
-      start: number,
-      received: number,
-      delta: string,
-    ) =>
-      transcript.caption(
-        {
-          type:
-            role === 'input'
-              ? 'session.input_transcript.delta'
-              : 'session.output_transcript.delta',
-          start_ms: start,
-          end_ms: start + 200,
-          delta,
-        },
-        received,
-      );
-    // Relative timings from the short arithmetic voice probe.
-    caption('input', 600, 1406, 'What is');
-    caption('input', 800, 1568, ' 2');
-    caption('input', 1200, 2120, ' plus ');
-    caption('output', 1400, 2309, 'Five');
-    caption('input', 1600, 2517, '3');
+  it('credits a delayed first caption only to the audio that actually played', () => {
+    const { transcript, show, save, caption } = conversation();
+    caption('input', 'What is two plus three?', 600, 1406, 1200);
     transcript.sample(2660, true, 85);
-    caption('input', 1800, 2708, '?');
-    caption('output', 1800, 2711, '.');
+    transcript.sample(3252, true, 85);
+    transcript.sample(3300, false, 85);
+    caption('output', 'Five.', 1400, 3400);
+    expect(show.mock.lastCall?.[0].playedAnswerTranscript).toBe('Five.');
+    caption('output', ' Never played.', 2500, 3750);
+    transcript.flush(4700);
+    expect(save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userTranscript: 'What is two plus three?',
+        playedAnswerTranscript: 'Five.',
+      }),
+    );
+  });
+
+  it('does not stretch a stale caption to the first audible reply', () => {
+    const { transcript, save, caption } = conversation();
+    caption('input', 'How?', 0, 250);
+    caption('output', 'Unheard.', 200, 500);
+    transcript.sample(2900, true, 85);
+    transcript.sample(3300, true, 85);
+    caption('output', 'Here.', 1800, 3450);
+    transcript.flush(3500);
+    expect(save).toHaveBeenCalledWith(
+      expect.objectContaining({ playedAnswerTranscript: 'Here.' }),
+    );
+  });
+
+  it('keeps a late word before an interruption that precedes the first teacher caption', () => {
+    const { transcript, save, caption } = conversation();
+    transcript.sample(600, false, 85, true);
+    caption('input', 'Count to six', 600, 1245);
+    transcript.sample(countingClipEnd, false, 85, true);
+    transcript.sample(3218, true, 85);
+    transcript.sample(3400, true, 85);
+    transcript.interrupt(3420);
+    transcript.sample(3420, false, 85, true);
+    transcript.sample(3810, false, 85, true);
+    caption('output', 'Sure.', 2200, 3850);
+    caption('input', ' slowly?', 2600, 3980);
+    caption('input', 'What now?', 3400, 4300, 3800);
+    transcript.flush(4500);
+    expect(
+      save.mock.calls.map(([t]) => [
+        t.userTranscript,
+        t.playedAnswerTranscript,
+        t.interrupted,
+      ]),
+    ).toEqual([
+      ['Count to six slowly?', 'Sure.', true],
+      ['What now?', '', false],
+    ]);
+  });
+
+  it.each([2400, 3150])(
+    'keeps a trailing word at %i ms with its question when the mic is hearing the next one',
+    trailingStart => {
+      const { transcript, save, caption } = conversation();
+      transcript.sample(600, false, 85, true);
+      caption('input', 'Count to six', 600, 1245);
+      transcript.sample(countingClipEnd, false, 85, true);
+      caption('output', 'Sure.', 2200, 3004);
+      transcript.sample(3218, true, 85);
+      transcript.sample(3500, true, 85);
+      transcript.sample(3550, false, 85);
+      transcript.sample(3900, false, 85, true);
+      transcript.sample(4150, false, 85, true);
+      // Even a caption whose interval overlaps playback describes the old
+      // utterance if there was no learner speech again until 3900 ms.
+      caption('input', ' slowly?', trailingStart, 4250);
+      caption('input', 'Next question?', 3900, 4820);
+      transcript.flush(5000);
+      expect(
+        save.mock.calls.map(([t]) => [
+          t.userTranscript,
+          t.playedAnswerTranscript,
+        ]),
+      ).toEqual([
+        ['Count to six slowly?', 'Sure.'],
+        ['Next question?', ''],
+      ]);
+    },
+  );
+
+  it('splits continuous learner speech at a teacher acknowledgment heard mid-question', () => {
+    const { transcript, save, caption } = conversation();
+    transcript.sample(600, false, 85, true);
+    caption('input', 'What happens if…', 600, 1406, 2800);
+    caption('output', 'Mm-hmm.', 1400, 2309);
+    transcript.sample(2660, true, 85, true);
+    transcript.sample(3252, true, 85, true);
+    caption('input', '…the list is empty?', 2800, 3400, 3200);
+    transcript.flush(3500);
+    expect(
+      save.mock.calls.map(([t]) => [
+        t.userTranscript,
+        t.playedAnswerTranscript,
+      ]),
+    ).toEqual([
+      ['What happens if…', 'Mm-hmm.'],
+      ['…the list is empty?', ''],
+    ]);
+  });
+
+  it('aligns delayed WebRTC playback with the provider clock without splitting the end of the question', () => {
+    const { transcript, save, caption } = conversation();
+    // Relative timings from the short arithmetic voice probe.
+    caption('input', 'What is', 600, 1406);
+    caption('input', ' 2', 800, 1568);
+    caption('input', ' plus ', 1200, 2120);
+    caption('output', 'Five', 1400, 2309);
+    caption('input', '3', 1600, 2517);
+    transcript.sample(2660, true, 85);
+    caption('input', '?', 1800, 2708);
+    caption('output', '.', 1800, 2711);
     transcript.sample(3252, true, 85);
     transcript.flush(3300);
     expect(save).toHaveBeenCalledTimes(1);
@@ -43,38 +161,18 @@ describe('GPT spoken transcript', () => {
   });
 
   it('keeps a trailing learner word and a slowly spoken count in one exchange across quiet gaps', () => {
-    const save = jest.fn();
-    const transcript = new GptTranscript(jest.fn(), save);
-    const input = (delta: string, start_ms: number, arrival: number) =>
-      transcript.caption(
-        {
-          type: 'session.input_transcript.delta',
-          delta,
-          start_ms,
-          end_ms: start_ms + 200,
-        },
-        arrival,
-        2132,
-      );
-    const answer = (delta: string, start_ms: number, arrival: number) =>
-      transcript.caption(
-        {
-          type: 'session.output_transcript.delta',
-          delta,
-          start_ms,
-          end_ms: start_ms + 200,
-        },
-        arrival,
-      );
-    input('Count from one to six', 600, 1245);
-    answer('Sure,', 2200, 3004);
+    const { transcript, save, caption } = conversation();
+    transcript.sample(600, false, 85, true);
+    caption('input', 'Count from one to six', 600, 1245);
+    transcript.sample(countingClipEnd, false, 85, true);
+    caption('output', 'Sure,', 2200, 3004);
     transcript.sample(3218, true, 85);
-    input(' slowly?', 2400, 3235);
+    caption('input', ' slowly?', 2400, 3235);
     transcript.sample(3400, true, 85);
     const words = [' one', ' two', ' three', ' four', ' five', ' six'];
     for (const [index, word] of words.entries()) {
       const start = 2600 + index * 600;
-      answer(word, start, start + 800);
+      caption('output', word, start, start + 800);
       transcript.sample(start + 900, false, 85);
       transcript.sample(start + 1290, true, 85);
       transcript.sample(start + 1440, true, 85);
