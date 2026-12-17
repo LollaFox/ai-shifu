@@ -72,7 +72,9 @@ export type LiveFollowUpSessionRequest = {
   learning_mode: LiveFollowUpLearningMode;
   surface: LiveFollowUpSurface;
   webrtc_offer?: string;
-  operation?: 'create' | 'takeover';
+  initial_question?: string;
+  visible_messages?: Array<{ role: LiveFollowUpTranscriptRole; text: string }>;
+  operation?: 'create' | 'takeover' | 'replace';
   request_bid?: string;
   replace_session_bid?: string;
   expected_admission_revision?: string;
@@ -85,6 +87,7 @@ export type LiveFollowUpControlReason =
   | 'operation_conflict'
   | 'admission_unavailable'
   | 'pending'
+  | 'restart_limit'
   | 'response_lost';
 
 export class LiveFollowUpControlError extends Error {
@@ -124,6 +127,7 @@ export type LiveFollowUpOperationResult = {
   session_bid?: string;
   admission_revision?: string;
   ownership_current?: boolean;
+  registration_status?: 'pending' | 'registered';
   error_code?: Exclude<LiveFollowUpControlReason, 'response_lost'>;
   capacity_scopes?: LiveFollowUpCapacityScope[];
   retry_after_ms?: number;
@@ -189,7 +193,10 @@ export type LiveFollowUpSession = LiveSessionMetadata & {
   new_session_expires_at: string;
 };
 
-export type GptLiveSession = LiveSessionMetadata & { webrtc_answer: string };
+export type GptLiveSession = LiveSessionMetadata & {
+  webrtc_answer: string;
+  registration_status?: 'pending' | 'registered';
+};
 
 type LiveSessionMetadata = {
   session_bid: string;
@@ -206,6 +213,8 @@ type LiveSessionMetadata = {
 };
 
 export type LiveFollowUpTurnReport = {
+  message_id?: string;
+  replies?: Array<{ message_id: string; text: string }>;
   turn_index: number;
   user_transcript: string;
   played_answer_transcript: string;
@@ -246,6 +255,7 @@ export const createLiveFollowUpSession = (
   shifuBid: string,
   outlineBid: string,
   payload: LiveFollowUpSessionRequest,
+  signal?: AbortSignal,
 ): Promise<
   LiveFollowUpSession | GptLiveSession | LiveFollowUpOperationResult
 > => {
@@ -254,6 +264,7 @@ export const createLiveFollowUpSession = (
     .post(sessionPath, payload, {
       skipErrorToast: true,
       credentials: 'include',
+      signal,
     })
     .then(ownerChanged) as Promise<
     LiveFollowUpSession | GptLiveSession | LiveFollowUpOperationResult
@@ -265,6 +276,7 @@ export const getLiveFollowUpOperationStatus = (
   outlineBid: string,
   requestBid: string,
   target: LiveFollowUpSessionRequest,
+  signal?: AbortSignal,
 ): Promise<LiveFollowUpOperationResult> =>
   request.post(
     `/api/learn/shifu/${encodeURIComponent(shifuBid)}/live-follow-up/${encodeURIComponent(outlineBid)}/session`,
@@ -274,6 +286,7 @@ export const getLiveFollowUpOperationStatus = (
       // Deliberately invalid as a legacy create: an old server must never mint
       // another credential when recovering a lost response via status lookup.
       target: {
+        ...(target.operation === 'replace' && { operation: 'replace' }),
         ...(target.operation === 'takeover' && {
           operation: 'takeover',
           expected_admission_revision: target.expected_admission_revision ?? '',
@@ -290,6 +303,17 @@ export const getLiveFollowUpOperationStatus = (
         }),
       },
     },
+    { skipErrorToast: true, credentials: 'include', signal },
+  ) as Promise<LiveFollowUpOperationResult>;
+
+export const registerGptLiveSession = (
+  sessionBid: string,
+  requestBid: string,
+  revision: string,
+): Promise<LiveFollowUpOperationResult> =>
+  request.post(
+    liveFollowUpSessionPath(sessionBid, 'register'),
+    { request_bid: requestBid, admission_revision: revision },
     { skipErrorToast: true, credentials: 'include' },
   ) as Promise<LiveFollowUpOperationResult>;
 
@@ -312,6 +336,8 @@ export const heartbeatLiveFollowUpSession = async (
 };
 
 export type LiveFollowUpTurnAcknowledgement = {
+  message_id?: string;
+  replies?: Array<{ message_id: string; element_bid: string }>;
   session_bid: string;
   turn_index: number;
   history_saved: boolean;
@@ -334,24 +360,25 @@ export const finalizeLiveFollowUpSession = (
   sessionBid: string,
   turns: LiveFollowUpTurnReport[],
   reason: string,
-): Promise<unknown> =>
-  request
-    .post(
+): Promise<{ turns?: LiveFollowUpTurnAcknowledgement[] }> =>
+  (
+    request.post(
       liveFollowUpSessionPath(sessionBid, 'finalize'),
       { turns, reason },
       { skipErrorToast: true, credentials: 'include', keepalive: true },
-    )
-    .then(ownerChanged);
+    ) as Promise<{ turns?: LiveFollowUpTurnAcknowledgement[] }>
+  ).then(ownerChanged);
 
 export const endLiveFollowUpSession = (
   sessionBid: string,
   reason: string,
+  signal?: AbortSignal,
 ): Promise<unknown> =>
   request
     .post(
       liveFollowUpSessionPath(sessionBid, 'end'),
       { reason },
-      { skipErrorToast: true, credentials: 'include', keepalive: true },
+      { skipErrorToast: true, credentials: 'include', keepalive: true, signal },
     )
     .then(ownerChanged);
 

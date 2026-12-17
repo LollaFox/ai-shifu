@@ -10,14 +10,13 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
 import requests
+from flaskr.service.common.models import raise_param_error
 
 from .live_follow_up_config import GPT_LIVE_MODEL_ID, LIVE_FOLLOW_UP_SESSION_SECONDS
-from .live_transport import LiveConnection, LiveSetupError
+from .live_transport import LiveConnection, LiveHistoryTurn, LiveSetupError
 
 if TYPE_CHECKING:
     from datetime import datetime
-
-    from .live_transport import LiveHistoryTurn
 
 # Bound wall-clock setup inside the 15-second admission window. A stalled
 # upstream request keeps its worker slot even after the route stops waiting.
@@ -26,10 +25,33 @@ _REQUEST_SLOTS = BoundedSemaphore(6)
 _SERVER_EVENTS = (
     "session.started",
     "session.closed",
+    "session.thinking.appended",
     "error",
     "session.input_transcript.delta",
     "session.output_transcript.delta",
 )
+
+
+# Match the lesson composer's JavaScript trim and UTF-16 length check.
+MAX_TYPED_QUESTION_UNITS = 8_000
+_TYPED_WHITESPACE = (
+    "\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004"
+    "\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
+)
+
+
+def validate_initial_question(value: object) -> str:
+    """Accept one whole question within the shared typed input limit."""
+    if not isinstance(value, str):
+        raise_param_error("initial_question")
+    question = value.strip(_TYPED_WHITESPACE)
+    try:
+        units = len(question.encode("utf-16-le")) // 2
+    except UnicodeEncodeError:
+        raise_param_error("initial_question")
+    if not 0 < units <= MAX_TYPED_QUESTION_UNITS:
+        raise_param_error("initial_question")
+    return question
 
 
 def _valid_sdp(value: object) -> bool:
@@ -46,7 +68,8 @@ class GptLive:
 
     api_key: str = field(repr=False)
     base: str
-    offer: str = field(repr=False)
+    offer: object = field(repr=False)
+    initial_question: str = field(default="", repr=False)
 
     def validate(self) -> bool:
         """Reject unsafe endpoints and malformed offers before reserving capacity."""
@@ -129,6 +152,21 @@ class GptLive:
         issued_at: datetime,
     ) -> LiveConnection:
         """Exchange the SDP once and retain the reservation on uncertain delivery."""
+        startup = history
+        if self.initial_question:
+            startup = (
+                *history,
+                LiveHistoryTurn(
+                    role="developer",
+                    text="Answer the learner's last typed question aloud when the session starts.",
+                ),
+                LiveHistoryTurn(role="user", text=self.initial_question),
+            )
+        else:
+            instruction = (
+                f"{instruction}\n\nWait for a new learner question before speaking. "
+                "Prior messages are lesson context."
+            )
         session = {
             "model": GPT_LIVE_MODEL_ID,
             "instructions": instruction,
@@ -146,12 +184,15 @@ class GptLive:
                         }
                     ],
                 }
-                for turn in history
+                for turn in startup
             ],
             "store": False,
             "client": {
                 "data_channel": {
-                    "allowed_client_events": ["session.close"],
+                    "allowed_client_events": [
+                        "session.close",
+                        "session.thinking.append",
+                    ],
                     "allowed_server_events": [
                         {"type": event} for event in _SERVER_EVENTS
                     ],

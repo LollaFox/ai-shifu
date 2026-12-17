@@ -12,8 +12,13 @@ import type {
   LiveVoiceFollowUpEndReason,
   LiveVoiceFollowUpPauseReason,
 } from './live-voice-follow-up-analytics';
+import type { LiveSpeakerReply } from './live-follow-up-turn-writer';
 import type { LiveReadinessState } from './use-live-follow-up-readiness';
+// JavaScript string length counts UTF-16 code units. Trim before checking.
+export const LIVE_QUESTION_LIMIT = 8_000;
+
 export type LiveVoiceTranscript = {
+  messageId?: string;
   role: LiveFollowUpTranscriptRole;
   turnIndex: number;
   text: string;
@@ -27,6 +32,8 @@ export type LiveVoiceFollowUpTarget = {
 export type StartTarget = LiveVoiceFollowUpTarget;
 
 export type LiveVoiceFollowUpHistoryTurn = {
+  messageId?: string;
+  replies?: Array<LiveSpeakerReply & { elementBid?: string }>;
   sessionBid: string;
   outlineBid: string;
   anchorElementBid: string;

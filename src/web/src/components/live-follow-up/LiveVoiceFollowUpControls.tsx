@@ -91,8 +91,8 @@ export const LiveVoiceFollowUpInput = ({
     (!ownsTarget &&
       controller.state !== 'ended' &&
       !!controller.anchorElementBid);
-  const voiceOnly = controller.liveProvider === 'openai';
-  const hasText = !voiceOnly && !blocked && !!value.trim();
+  const gpt = controller.liveProvider === 'openai';
+  const hasText = !blocked && !!value.trim();
   const inVoice =
     ownsTarget &&
     controller.open &&
@@ -114,17 +114,14 @@ export const LiveVoiceFollowUpInput = ({
         controller.state === 'reconnecting')
     );
   const canSend = hasText && ready && !textPending;
+  const gptOpen = gpt && ownsTarget && controller.open && !controller.paused;
   const action = blocked
     ? 'start'
-    : voiceOnly
-      ? pending || inVoice
+    : hasText || (!ready && !gpt)
+      ? 'send'
+      : inVoice || (gpt && pending)
         ? 'stop'
-        : 'start'
-      : hasText || !ready
-        ? 'send'
-        : inVoice
-          ? 'stop'
-          : 'start';
+        : 'start';
   const active = action === 'stop' && !pending;
   const ringRef = useVoiceRing(active, controller.readVoiceLevel);
   const busy = action === 'send' ? textPending : pending;
@@ -147,7 +144,6 @@ export const LiveVoiceFollowUpInput = ({
       ) : (
         <Textarea
           minRows={1}
-          readOnly={voiceOnly}
           disabled={!ready}
           aria-label={t('module.chat.liveVoicePlaceholder')}
           placeholder={t('module.chat.liveVoicePlaceholder')}
@@ -169,7 +165,7 @@ export const LiveVoiceFollowUpInput = ({
           }}
         />
       )}
-      {action === 'stop' && (!voiceOnly || !pending) && (
+      {(gpt ? inVoice && !pending : action === 'stop') && (
         <button
           type='button'
           className={styles.microphone}
@@ -185,6 +181,19 @@ export const LiveVoiceFollowUpInput = ({
             aria-hidden
             className={muted ? undefined : styles.microphoneOn}
             size={22}
+          />
+        </button>
+      )}
+      {gptOpen && action !== 'stop' && (
+        <button
+          type='button'
+          className={styles.microphone}
+          aria-label={t('module.chat.liveVoiceEnd')}
+          onClick={controller.end}
+        >
+          <X
+            aria-hidden
+            size={20}
           />
         </button>
       )}
@@ -215,7 +224,7 @@ export const LiveVoiceFollowUpInput = ({
           else controller.startMicrophone(target);
         }}
       >
-        {(ready || blocked || voiceOnly) && (
+        {(ready || blocked || gpt) && (
           <AudioLines
             aria-hidden
             className={cn(
@@ -274,7 +283,9 @@ export const LiveVoiceFollowUpControls = ({
           role='alert'
           className='text-destructive'
         >
-          {error ? (
+          {controller.liveProvider === 'openai' && error ? (
+            t(liveVoiceErrorPresentation(error).messageKey)
+          ) : error ? (
             <LiveVoiceErrorMessage
               error={error}
               diagnostic={controller.errorDiagnostic}

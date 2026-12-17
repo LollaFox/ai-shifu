@@ -1,409 +1,590 @@
 import { GptTranscript } from './gpt-transcript';
 
-function conversation() {
-  const show = jest.fn();
+const conversation = () => {
+  const visible = new Map();
   const save = jest.fn();
-  const transcript = new GptTranscript(show, save);
+  const onReportLimit = jest.fn();
+  const replay = new GptTranscript(
+    message => visible.set(message.messageId, message),
+    save,
+    onReportLimit,
+  );
   const caption = (
     role: 'input' | 'output',
     delta: string,
-    start_ms: number,
+    start: number,
+    end: number,
     arrival: number,
-    end_ms = start_ms + 200,
+    eventId = delta,
   ) =>
-    transcript.caption(
+    replay.caption(
       {
         type:
           role === 'input'
             ? 'session.input_transcript.delta'
             : 'session.output_transcript.delta',
         delta,
-        start_ms,
-        end_ms,
+        start_ms: start,
+        end_ms: end,
+        event_id: eventId,
       },
       arrival,
     );
-  return { transcript, show, save, caption };
-}
+  const sample = (
+    from: number,
+    to: number,
+    learner: boolean | undefined,
+    incoming: boolean | undefined,
+    audible = incoming === true,
+  ) => {
+    for (let at = from; at <= to; at += 20) {
+      replay.observeLearner(at, learner);
+      replay.observeTeacher(at, incoming, audible, 20);
+    }
+  };
+  return { replay, caption, sample, save, visible, onReportLimit };
+};
 
-// The counting probe's microphone clip ends 2.132 seconds into the call,
-// before the teacher is audible. Its final caption can arrive much later.
-const countingClipEnd = 2132;
-
-describe('GPT spoken transcript', () => {
-  it.each([0, 1000])(
-    'keeps the delayed first reply with %i ms of extra local playback delay',
-    delay => {
-      const { transcript, show, save, caption } = conversation();
-      caption('input', 'What is two plus three?', 600, 1406, 1200);
-      transcript.sample(2660 + delay, true, 85);
-      transcript.sample(3252 + delay, true, 85);
-      transcript.sample(3300 + delay, false, 85);
-      caption('output', 'Five.', 1400, 3400 + delay);
-      expect(show.mock.lastCall?.[0].playedAnswerTranscript).toBe('Five.');
-      caption('output', ' Never played.', 2500, 3750 + delay);
-      expect(show.mock.lastCall?.[0].playedAnswerTranscript).toBe('Five.');
-      transcript.flush(4700 + delay);
-      expect(save).toHaveBeenCalledWith(
-        expect.objectContaining({
-          userTranscript: 'What is two plus three?',
-          playedAnswerTranscript: 'Five.',
-        }),
+it.each([
+  { words: ['Mm-hmm.'], late: false },
+  { words: ['Mm', '-hmm.'], late: false },
+  { words: ['Mm', '-hmm', '.'], late: true },
+])(
+  'keeps the learner first during an acknowledgment fragmented as $words',
+  ({ words, late }) => {
+    const { replay, caption, sample, save, visible } = conversation();
+    sample(0, 400, true, false);
+    sample(420, 480, false, false);
+    words.forEach((word, index) => {
+      const interval = 180 / words.length;
+      caption(
+        'output',
+        word,
+        500 + index * interval,
+        500 + (index + 1) * interval,
+        (late ? 720 : 500) + index * 10,
       );
-    },
-  );
-
-  it.each([
-    [0, 1, 2, 3],
-    [3, 0, 1, 2],
-  ])('aligns the first reply when caption %i arrives first', (...order) => {
-    const { transcript, save, caption } = conversation();
-    caption('input', 'Count to four', 600, 1245);
-    transcript.sample(2660, true, 85);
-    transcript.sample(3500, true, 85);
-    transcript.sample(3520, false, 85);
-    const words = ['One', ' two', ' three', ' four'];
-    order.forEach((word, i) =>
-      caption('output', words[word], 1400 + word * 200, 3600 + i * 20),
-    );
-    transcript.flush(4000);
-    expect(save).toHaveBeenCalledWith(
-      expect.objectContaining({ playedAnswerTranscript: 'One two three four' }),
-    );
-  });
-
-  it('revisits out-of-order words as the first audible interval grows', () => {
-    const { transcript, show, save, caption } = conversation();
-    caption('input', 'Count to four', 600, 1245);
-    transcript.sample(2660, true, 85);
-    transcript.sample(2980, true, 85);
-    caption('output', ' four', 2000, 2980);
-    caption('output', 'One', 1400, 3000);
-    caption('output', ' two', 1600, 3020);
-    caption('output', ' three', 1800, 3040);
-    transcript.sample(3500, true, 85);
-    expect(show.mock.lastCall?.[0].playedAnswerTranscript).toBe(
-      'One two three four',
-    );
-    transcript.flush(3520);
-    expect(save.mock.lastCall?.[0].playedAnswerTranscript).toBe(
-      'One two three four',
-    );
-  });
-
-  it('keeps the displayed reply when a stale caption arrives after playback', () => {
-    const { transcript, show, save, caption } = conversation();
-    caption('input', 'How?', 0, 250);
-    caption('output', 'Here.', 1800, 2700);
-    transcript.sample(2900, true, 85);
-    transcript.sample(3300, true, 85);
-    transcript.sample(3320, false, 85);
-    const reply = expect.objectContaining({
-      userTranscript: 'How?',
-      playedAnswerTranscript: 'Here.',
     });
-    expect(show.mock.lastCall?.[0]).toEqual(reply);
-    caption('output', 'Unheard.', 1200, 3450);
-    transcript.flush(3500);
+    sample(500, 760, false, true);
+    expect(visible.size).toBe(0);
+    caption('input', 'What if', 0, 400, 760);
+    const [student] = visible.values();
+    expect(student).toMatchObject({
+      role: 'user',
+      text: 'What if',
+      final: false,
+    });
+    sample(780, 1220, false, false);
+    sample(1240, 1940, true, false);
+    caption('input', ' the list is empty?', 1230, 1940, 1950);
+    const [updated, acknowledgement] = visible.values();
+    expect(updated).toMatchObject({
+      messageId: student.messageId,
+      text: 'What if the list is empty?',
+    });
+    expect(acknowledgement).toMatchObject({
+      role: 'assistant',
+      text: 'Mm-hmm.',
+      final: true,
+    });
+    sample(1960, 2160, false, false);
+    caption('output', 'Return zero.', 2180, 2320, 2180);
+    sample(2180, 2400, false, true);
+    replay.flush();
     expect(save).toHaveBeenCalledTimes(1);
-    expect(save).toHaveBeenCalledWith(reply);
-    expect(show.mock.lastCall?.[0]).toEqual(reply);
+    const [commit] = save.mock.lastCall!;
+    expect(commit).toMatchObject({
+      messageId: student.messageId,
+      userTranscript: 'What if the list is empty?',
+      replies: [
+        { messageId: acknowledgement.messageId, text: 'Mm-hmm.' },
+        { text: 'Return zero.' },
+      ],
+    });
+    expect(commit.replies[1].messageId).not.toBe(acknowledgement.messageId);
+  },
+);
+
+it('keeps an earlier reply prefix and the opening word of a genuine spoken interruption', () => {
+  const { replay, caption, sample, save, visible } = conversation();
+  sample(0, 280, true, false);
+  caption('input', 'Where should I start?', 0, 280, 300);
+  sample(300, 780, false, false);
+  caption('output', 'First', 780, 1020, 790);
+  sample(800, 1100, false, true);
+  caption('output', ' gather the data.', 1020, 1700, 1060);
+  expect(replay.observeLearner(1120, true)).toBe(true);
+  replay.interrupt();
+  sample(1120, 1500, true, true, false);
+  caption('input', 'Wait,', 1100, 1320, 1450);
+  caption('input', ' which data?', 1320, 1500, 1520);
+  sample(1520, 1740, false, false);
+  replay.interruptedAudioDrained(1740);
+  caption('output', 'Use the original list.', 1800, 1980, 1780);
+  sample(1800, 2080, false, true);
+  const [first, prefix, second, answer] = visible.values();
+  expect([first.text, prefix.text, second.text, answer.text]).toEqual([
+    'Where should I start?',
+    'First',
+    'Wait, which data?',
+    'Use the original list.',
+  ]);
+  replay.flush();
+  expect(
+    save.mock.calls.map(([commit]) => ({
+      student: commit.userTranscript,
+      replies: commit.replies.map(({ text }: { text: string }) => text),
+      interrupted: commit.interrupted,
+    })),
+  ).toEqual([
+    { student: 'Where should I start?', replies: ['First'], interrupted: true },
+    {
+      student: 'Wait, which data?',
+      replies: ['Use the original list.'],
+      interrupted: false,
+    },
+  ]);
+});
+
+it('does not count unavailable samples as silence or unseen teacher captions as playback', () => {
+  const { replay, caption, sample, save, visible } = conversation();
+  sample(0, 280, true, false);
+  caption('input', 'What if', 0, 280, 300);
+  const [first] = visible.values();
+  sample(300, 1900, undefined, true, false);
+  caption('output', 'This never played.', 500, 700, 700);
+  sample(1920, 2000, false, true, false);
+  sample(2040, 2300, true, false);
+  caption('input', ' I repeat?', 2040, 2300, 2330);
+  replay.flush();
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(save.mock.lastCall?.[0]).toMatchObject({
+    messageId: first.messageId,
+    userTranscript: 'What if I repeat?',
+    replies: [],
   });
+});
 
-  it.each([
-    [3100, 3450, 2900],
-    [3100, 3250, 2900],
-    [3400, 3450, 2900],
-    [3100, 3850, 2900],
-    [2230, 2580, 2030],
-  ])(
-    'recovers the reply for captions at %i and %i ms with playback starting at %i ms',
-    (staleAt, replyAt, playbackAt) => {
-      const { transcript, show, save, caption } = conversation();
-      caption('input', 'How?', 0, 250);
-      transcript.sample(playbackAt, true, 85);
-      const quietAt = playbackAt + 420;
-      const stale = () => caption('output', 'Unheard.', 1200, staleAt);
-      const heard = () => caption('output', 'Here.', 1800, replyAt);
-      if (staleAt < quietAt) stale();
-      if (replyAt < quietAt) heard();
-      transcript.sample(playbackAt + 400, true, 85);
-      transcript.sample(quietAt, false, 85);
-      if (staleAt >= quietAt) stale();
-      if (replyAt >= quietAt) heard();
-      transcript.flush(4000);
-      const reply = expect.objectContaining({
-        userTranscript: 'How?',
-        playedAnswerTranscript: 'Here.',
-      });
-      expect(save).toHaveBeenCalledTimes(1);
-      expect(save).toHaveBeenCalledWith(reply);
-      expect(show.mock.lastCall?.[0]).toEqual(reply);
-    },
+it('shows a teacher fragment spanning a brief breath only after its second audible burst plays', () => {
+  const { replay, caption, sample, save } = conversation();
+  replay.typed('What should I check?', 0);
+  caption('output', 'First, check the list.', 210, 510, 200);
+  sample(200, 320, undefined, true);
+  sample(340, 390, undefined, false);
+  caption('output', ' Then count it.', 520, 620, 390);
+  sample(410, 490, undefined, true);
+  expect(replay.visibleMessages()).toEqual([
+    { role: 'user', text: 'What should I check?' },
+  ]);
+  sample(510, 510, undefined, true);
+  expect(replay.visibleMessages()).toEqual([
+    { role: 'user', text: 'What should I check?' },
+    { role: 'assistant', text: 'First, check the list.' },
+  ]);
+  sample(530, 650, undefined, true);
+  replay.flush();
+  expect(save.mock.lastCall?.[0].playedAnswerTranscript).toBe(
+    'First, check the list. Then count it.',
   );
+});
 
-  it.each(['before', 'after'])(
-    'matches words to separate audible intervals when captions arrive %s the second interval',
-    timing => {
-      const { transcript, show, save, caption } = conversation();
-      caption('input', 'Count to two', 0, 250);
-      transcript.sample(2900, true, 85);
-      if (timing === 'before') caption('output', 'One', 1200, 3100);
-      transcript.sample(3300, true, 85);
-      transcript.sample(3320, false, 85);
-      if (timing === 'before') caption('output', ' two', 1800, 3450);
-      transcript.sample(3500, true, 85);
-      transcript.sample(3750, true, 85);
-      transcript.sample(3770, false, 85);
-      if (timing === 'after') {
-        caption('output', ' two', 1800, 3800);
-        caption('output', 'One', 1200, 3850);
-      }
-      expect(show.mock.lastCall?.[0].playedAnswerTranscript).toBe('One two');
-      transcript.flush(4000);
-      expect(save.mock.lastCall?.[0].playedAnswerTranscript).toBe('One two');
-    },
-  );
-
-  it('keeps only the first of two contiguous reordered words at an interruption', () => {
-    const { transcript, save, caption } = conversation();
-    caption('input', 'Count to two', 0, 250);
-    transcript.sample(2660, true, 85);
-    caption('output', ' two', 1600, 2850);
-    transcript.sample(2870, true, 85);
-    transcript.interrupt(2890);
-    caption('output', 'One', 1400, 2900);
-    transcript.flush(3100);
-    expect(save).toHaveBeenCalledWith(
-      expect.objectContaining({
-        playedAnswerTranscript: 'One',
-        interrupted: true,
-      }),
+it.each([
+  { gap: 'silence', incoming: false },
+  { gap: 'suppression', incoming: true },
+  { gap: 'missing audio samples', incoming: undefined },
+  { gap: 'missing frames', incoming: undefined },
+])(
+  'skips unplayed caption text over $gap and publishes later heard words',
+  ({ gap, incoming }) => {
+    const { replay, caption, sample, save } = conversation();
+    replay.typed('How do I start?', 0);
+    // Align a provider clock that leads decoded playback by 90 ms.
+    caption('output', 'Start here.', 100, 190, 190);
+    sample(200, 320, undefined, true);
+    const interval = gap === 'silence' ? [250, 290] : [210, 420];
+    caption('output', ' Skip this text.', interval[0], interval[1], 330);
+    if (gap !== 'missing frames') sample(340, 440, undefined, incoming, false);
+    caption('output', ' Finish here.', 430, 530, 440);
+    sample(460, 650, undefined, true);
+    replay.flush();
+    expect(save.mock.lastCall?.[0].playedAnswerTranscript).toBe(
+      'Start here. Finish here.',
     );
-  });
+  },
+);
 
-  it('keeps the interrupted reply when a late caption arrives after the cut', () => {
-    const { transcript, save, caption } = conversation();
-    caption('input', 'How?', 0, 250);
-    transcript.sample(2900, true, 85);
-    caption('output', 'Here.', 1200, 3100);
-    transcript.sample(3300, true, 85);
-    transcript.interrupt(3320);
-    caption('output', 'Unheard.', 1800, 3450);
-    transcript.flush(3500);
-    expect(save).toHaveBeenCalledWith(
-      expect.objectContaining({
-        playedAnswerTranscript: 'Here.',
-        interrupted: true,
-      }),
-    );
-  });
-
-  it('does not stretch a stale caption to the first audible reply', () => {
-    const { transcript, save, caption } = conversation();
-    caption('input', 'How?', 0, 250);
-    caption('output', 'Unheard.', 200, 500);
-    transcript.sample(2900, true, 85);
-    transcript.sample(3300, true, 85);
-    caption('output', 'Here.', 1800, 3450);
-    transcript.flush(3500);
-    expect(save).toHaveBeenCalledWith(
-      expect.objectContaining({ playedAnswerTranscript: 'Here.' }),
-    );
-  });
-
-  it.each([
-    [2600, 2800, 3400],
-    [3300, 3400, 3400],
-    [2600, 2800, 3300],
-    [3230, 3430, 3430],
-  ])(
-    'keeps a late word at %i–%i ms before the next question at %i ms',
-    (wordStart, wordEnd, nextStart) => {
-      const { transcript, save, caption } = conversation();
-      transcript.sample(600, false, 85, true);
-      caption('input', 'Count to six', 600, 1245);
-      transcript.sample(countingClipEnd, false, 85, true);
-      transcript.sample(3218, true, 85);
-      transcript.sample(3400, true, 85);
-      transcript.interrupt(3420);
-      transcript.sample(3420, false, 85, true);
-      transcript.sample(3810, false, 85, true);
-      caption('output', 'Sure.', 2200, 3850);
-      caption('input', ' slowly?', wordStart, 3980, wordEnd);
-      caption('input', 'What now?', nextStart, 4300, 3800);
-      transcript.flush(4500);
-      expect(
-        save.mock.calls.map(([t]) => [
-          t.userTranscript,
-          t.playedAnswerTranscript,
-          t.interrupted,
-        ]),
-      ).toEqual([
-        ['Count to six slowly?', 'Sure.', true],
-        ['What now?', '', false],
-      ]);
-    },
+it('allows a small timing drift after a measured breath only for words overlapping playback', () => {
+  const { replay, caption, sample, save } = conversation();
+  replay.typed('Please explain.', 0);
+  caption('output', 'First step.', 100, 220, 170);
+  sample(220, 380, undefined, true);
+  sample(400, 540, undefined, false);
+  // The original 110 ms offset places the last caption at 520–660 ms.
+  // The second playback window starts at 540 ms.
+  caption('output', ' Silent.', 340, 395, 540);
+  caption('output', ' Mostly silent.', 396, 434, 542);
+  caption('output', ' Now repeat.', 410, 550, 545);
+  sample(560, 640, undefined, true);
+  expect(replay.visibleMessages().at(-1)?.text).toBe('First step.');
+  sample(660, 700, undefined, true);
+  replay.flush();
+  expect(save.mock.lastCall?.[0].playedAnswerTranscript).toBe(
+    'First step. Now repeat.',
   );
+});
 
-  it.each([2400, 3150])(
-    'keeps a trailing word at %i ms with its question when the mic is hearing the next one',
-    trailingStart => {
-      const { transcript, save, caption } = conversation();
-      transcript.sample(600, false, 85, true);
-      caption('input', 'Count to six', 600, 1245);
-      transcript.sample(countingClipEnd, false, 85, true);
-      caption('output', 'Sure.', 2200, 3004);
-      transcript.sample(3218, true, 85);
-      transcript.sample(3500, true, 85);
-      transcript.sample(3550, false, 85);
-      transcript.sample(3900, false, 85, true);
-      transcript.sample(4150, false, 85, true);
-      // Even a caption whose interval overlaps playback describes the old
-      // utterance if there was no learner speech again until 3900 ms.
-      caption('input', ' slowly?', trailingStart, 4250);
-      caption('input', 'Next question?', 3900, 4820);
-      transcript.flush(5000);
-      expect(
-        save.mock.calls.map(([t]) => [
-          t.userTranscript,
-          t.playedAnswerTranscript,
-        ]),
-      ).toEqual([
-        ['Count to six slowly?', 'Sure.'],
-        ['Next question?', ''],
-      ]);
-    },
-  );
+it.each([
+  { overlap: false, lastWindow: 900, heard: false },
+  { overlap: true, lastWindow: 920, heard: false },
+  { overlap: true, lastWindow: 915, heard: true },
+])(
+  'counts only distinct playback within a leading caption ($overlap, $lastWindow)',
+  ({ overlap, lastWindow, heard }) => {
+    const { replay, caption, sample, save } = conversation();
+    replay.typed('Explain it.', 0);
+    caption('output', 'First.', 200, 300, 160);
+    sample(200, 380, undefined, true);
+    sample(400, 520, undefined, false);
+    caption('output', ' Next.', 490, 850, 525);
+    // A 4096-frame window at 48 kHz lasts about 85 ms. The first 105 ms
+    // of playback covers 535–640. Overlapping samples can extend it to 695.
+    replay.observeTeacher(620, true, true, 85);
+    replay.observeTeacher(640, true, true, 85);
+    replay.observeTeacher(660, false, false, 85);
+    if (overlap) replay.observeTeacher(695, true, true, 85);
+    sample(700, 880, undefined, false);
+    replay.observeTeacher(lastWindow, true, true, 85);
+    // Totals of 140 and 175 ms fall short. Exactly 180 of 360 ms qualifies.
+    caption('output', ' Last.', 880, 900, 930);
+    replay.observeTeacher(940, true, true, 85);
+    replay.flush();
+    expect(save.mock.lastCall?.[0].playedAnswerTranscript).toBe(
+      heard ? 'First. Next. Last.' : 'First. Last.',
+    );
+  },
+);
 
-  it('splits continuous learner speech at a teacher acknowledgment heard mid-question', () => {
-    const { transcript, save, caption } = conversation();
-    transcript.sample(600, false, 85, true);
-    caption('input', 'What happens if…', 600, 1406, 2800);
-    caption('output', 'Mm-hmm.', 1400, 2309);
-    transcript.sample(2660, true, 85, true);
-    transcript.sample(3252, true, 85, true);
-    caption('input', '…the list is empty?', 2800, 3400, 3200);
-    transcript.flush(3500);
+it.each([95, 120, 121])(
+  'measures the %i ms gap between audible windows while muted',
+  gap => {
+    const { replay, caption, sample, save } = conversation();
+    sample(0, 220, true, false);
+    caption('input', 'What about', 0, 220, 230);
+    replay.onMuteChanged(true, 260);
+    sample(300, 740, undefined, true);
+    sample(760, 900, undefined, false);
+    const next = 740 + gap + 85;
+    for (let at = next; at <= next + 300; at += 20)
+      replay.observeTeacher(at, true, true, 85);
+    replay.onMuteChanged(false, 1300);
+    caption('input', ' a loop?', 1310, 1400, 1420);
+    replay.flush();
+    expect(save).toHaveBeenCalledTimes(gap > 120 ? 1 : 2);
+  },
+);
+
+it('does not combine two separate short acknowledgments into one sustained answer while muted', () => {
+  const { replay, caption, sample, save } = conversation();
+  sample(0, 280, true, false);
+  caption('input', 'What if', 0, 280, 300);
+  replay.onMuteChanged(true, 320);
+  caption('output', 'Mm-hmm.', 420, 720, 390);
+  sample(400, 800, undefined, true);
+  sample(820, 1080, undefined, false);
+  caption('output', ' Uh-huh.', 1120, 1420, 1090);
+  sample(1100, 1500, undefined, true);
+  replay.onMuteChanged(false, 1520);
+  caption('input', ' the list is empty?', 1540, 1700, 1720);
+  replay.flush();
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(save.mock.lastCall?.[0]).toMatchObject({
+    userTranscript: 'What if the list is empty?',
+    playedAnswerTranscript: 'Mm-hmm. Uh-huh.',
+  });
+});
+
+it('does not bridge a caption across an interrupted answer', () => {
+  const { replay, caption, sample, save } = conversation();
+  replay.typed('How do I start?', 0);
+  caption('output', 'Start here.', 200, 290, 190);
+  sample(200, 320, undefined, true);
+  caption('output', ' Skip this text.', 300, 510, 315);
+  replay.interrupt();
+  sample(340, 400, undefined, false);
+  replay.interruptedAudioDrained(400);
+  caption('output', 'Finish here.', 480, 570, 440);
+  sample(440, 650, undefined, true);
+  replay.flush();
+  expect(save.mock.lastCall?.[0]).toMatchObject({
+    playedAnswerTranscript: 'Start here. Finish here.',
+    interrupted: true,
+  });
+});
+
+it.each(['microphone', 'caption'])(
+  'starts a fresh exchange when the %s detects speech after unmuting from an audible explanation',
+  onset => {
+    const { replay, caption, sample, save, visible } = conversation();
+    sample(0, 280, true, false);
+    caption('input', 'What is a', 0, 240, 265);
+    replay.onMuteChanged(true, 300);
+    caption('input', ' loop?', 240, 280, 360);
+    caption(
+      'output',
+      'A loop repeats a group of instructions.',
+      400,
+      1180,
+      390,
+    );
+    sample(400, 1280, undefined, true);
+    caption('input', ' Muted caption.', 1000, 1140, 1290);
+    expect([...visible.values()][0]).toMatchObject({
+      text: 'What is a loop?',
+      final: false,
+    });
+    replay.onMuteChanged(false, 1300);
+    caption('input', ' Late muted caption.', 1140, 1260, 1305);
+    caption('input', ' Expired caption.', 275, 295, 1310);
+    if (onset === 'microphone') {
+      expect(replay.observeLearner(1320, true)).toBe(true);
+    }
+    // Some of the first word can be timestamped ahead of the local meter.
+    expect(caption('input', 'Can you show me?', 1240, 1340, 1490)).toBe(
+      onset === 'caption' ? 1240 : undefined,
+    );
+    caption('input', ' Stale muted caption.', 1270, 1290, 1500);
     expect(
-      save.mock.calls.map(([t]) => [
-        t.userTranscript,
-        t.playedAnswerTranscript,
+      [...visible.values()].map(({ role, turnIndex, text }) => [
+        role,
+        turnIndex,
+        text,
       ]),
     ).toEqual([
-      ['What happens if…', 'Mm-hmm.'],
-      ['…the list is empty?', ''],
+      ['user', 1, 'What is a loop?'],
+      ['assistant', 1, 'A loop repeats a group of instructions.'],
+      ['user', 2, 'Can you show me?'],
     ]);
-  });
+    replay.flush();
+    expect(save.mock.calls.map(([commit]) => commit.userTranscript)).toEqual([
+      'What is a loop?',
+      'Can you show me?',
+    ]);
+  },
+);
 
-  it('aligns delayed WebRTC playback with the provider clock without splitting the end of the question', () => {
-    const { transcript, save, caption } = conversation();
-    // Relative timings from the short arithmetic voice probe.
-    caption('input', 'What is', 600, 1406);
-    caption('input', ' 2', 800, 1568);
-    caption('input', ' plus ', 1200, 2120);
-    caption('output', 'Five', 1400, 2309);
-    caption('input', '3', 1600, 2517);
-    transcript.sample(2660, true, 85);
-    caption('input', '?', 1800, 2708);
-    caption('output', '.', 1800, 2711);
-    transcript.sample(3252, true, 85);
-    transcript.flush(3300);
+it.each([
+  { response: 'silence', incoming: false, audible: false, responseEnd: 1100 },
+  {
+    response: 'missing samples',
+    incoming: undefined,
+    audible: false,
+    responseEnd: 1100,
+  },
+  {
+    response: 'suppressed audio',
+    incoming: true,
+    audible: false,
+    responseEnd: 1100,
+  },
+  {
+    response: 'a short acknowledgment',
+    incoming: true,
+    audible: true,
+    responseEnd: 600,
+  },
+])(
+  'continues the same learner message after muting through $response',
+  ({ incoming, audible, responseEnd }) => {
+    const { replay, caption, sample, save } = conversation();
+    sample(0, 280, true, false);
+    caption('input', 'What if', 0, 280, 300);
+    replay.onMuteChanged(true, 320);
+    caption('output', 'Mm', 400, 450, 400);
+    caption('output', '-hmm.', 450, 540, 450);
+    sample(400, responseEnd, undefined, incoming, audible);
+    sample(responseEnd + 20, 1300, undefined, false);
+    replay.onMuteChanged(false, 1320);
+    expect(replay.observeLearner(1340, true)).toBe(false);
+    caption('input', ' the list is empty?', 1340, 1540, 1550);
+    replay.flush();
     expect(save).toHaveBeenCalledTimes(1);
-    expect(save).toHaveBeenCalledWith(
-      expect.objectContaining({
-        userTranscript: 'What is 2 plus 3?',
-        playedAnswerTranscript: 'Five.',
-      }),
+    expect(save.mock.lastCall?.[0].userTranscript).toBe(
+      'What if the list is empty?',
     );
-  });
+  },
+);
 
-  it('keeps a trailing learner word and a slowly spoken count in one exchange across quiet gaps', () => {
-    const { transcript, save, caption } = conversation();
-    transcript.sample(600, false, 85, true);
-    caption('input', 'Count from one to six', 600, 1245);
-    transcript.sample(countingClipEnd, false, 85, true);
-    caption('output', 'Sure,', 2200, 3004);
-    transcript.sample(3218, true, 85);
-    caption('input', ' slowly?', 2400, 3235);
-    transcript.sample(3400, true, 85);
-    const words = [' one', ' two', ' three', ' four', ' five', ' six'];
-    for (const [index, word] of words.entries()) {
-      const start = 2600 + index * 600;
-      caption('output', word, start, start + 800);
-      transcript.sample(start + 900, false, 85);
-      transcript.sample(start + 1290, true, 85);
-      transcript.sample(start + 1440, true, 85);
-    }
-    transcript.flush(7200);
-    expect(save).toHaveBeenCalledTimes(1);
-    expect(save).toHaveBeenCalledWith(
-      expect.objectContaining({
-        userTranscript: 'Count from one to six slowly?',
-        playedAnswerTranscript: 'Sure, one two three four five six',
-      }),
-    );
+it('keeps distinct repeats and ignores old event IDs even after progressively saving', () => {
+  const { replay, caption, sample, save, visible } = conversation();
+  replay.typed('Repeat please.', 0);
+  caption('output', 'Ready.', 100, 250, 90, 'one');
+  sample(100, 300, undefined, true);
+  sample(320, 1080, undefined, false);
+  caption('output', 'Ready.', 1140, 1300, 1130, 'two');
+  sample(1140, 1320, undefined, true);
+  sample(1340, 2080, undefined, false);
+  replay.typed('Again please.', 2100);
+  expect(save).toHaveBeenCalledTimes(1);
+  const [{ replies }] = save.mock.lastCall!;
+  expect(replies.map(({ text }: { text: string }) => text)).toEqual([
+    'Ready.',
+    'Ready.',
+  ]);
+  expect(replies[0].messageId).not.toBe(replies[1].messageId);
+  caption('output', 'Ready.', 2220, 2300, 2190, 'one');
+  sample(2220, 2360, undefined, true);
+  expect([...visible.values()].map(({ text }) => text)).toEqual([
+    'Repeat please.',
+    'Ready.',
+    'Ready.',
+    'Again please.',
+  ]);
+  replay.flush();
+  expect(save.mock.lastCall?.[0]).toMatchObject({
+    userTranscript: 'Again please.',
+    replies: [],
   });
+});
 
-  it.each(['before', 'after'])(
-    'never credits a long caption received %s an interruption for a single audible frame',
-    timing => {
-      const save = jest.fn();
-      const transcript = new GptTranscript(jest.fn(), save);
-      transcript.caption({
-        type: 'session.input_transcript.delta',
-        delta: 'What next?',
-        start_ms: 0,
-        end_ms: 90,
-      });
-      const answer = () =>
-        transcript.caption({
-          type: 'session.output_transcript.delta',
-          delta: 'This whole sentence was never played.',
-          start_ms: 100,
-          end_ms: 1400,
-        });
-      if (timing === 'before') answer();
-      transcript.sample(115, true, 20);
-      transcript.interrupt(125);
-      if (timing === 'after') answer();
-      transcript.flush(130);
-      expect(save).toHaveBeenCalledWith(
-        expect.objectContaining({
-          playedAnswerTranscript: '',
-          interrupted: true,
-          userTranscript: 'What next?',
-        }),
-      );
-      expect(transcript.exchanged).toBe(false);
-    },
+it('shows the earlier word first when playback captions briefly overtake each other', () => {
+  const { replay, caption, sample, visible, save } = conversation();
+  replay.typed('Count to two.', 0);
+  sample(200, 300, undefined, true);
+  caption('output', ' two', 200, 280, 300);
+  caption('output', 'One', 100, 200, 390);
+  sample(320, 540, undefined, true);
+  replay.flush();
+  expect([...visible.values()].map(({ text }) => text)).toEqual([
+    'Count to two.',
+    'One two',
+  ]);
+  expect(save.mock.lastCall?.[0].playedAnswerTranscript).toBe('One two');
+});
+it('resumes at the first storage index when only background noise preceded pause', () => {
+  const { sample, replay, save } = conversation();
+  sample(0, 300, true, false);
+  replay.flush(320);
+  replay.typed('Question', 500);
+  replay.flush();
+  expect(save).toHaveBeenCalledWith(
+    expect.objectContaining({ turnIndex: 1, userTranscript: 'Question' }),
   );
+});
 
-  it('keeps only the complete word prefix at the played cutoff', () => {
-    const save = jest.fn();
-    const transcript = new GptTranscript(jest.fn(), save);
-    transcript.caption({
-      type: 'session.input_transcript.delta',
-      delta: 'How?',
-      start_ms: 0,
-      end_ms: 50,
-    });
-    transcript.caption({
-      type: 'session.output_transcript.delta',
-      delta: 'First step. Second step.',
-      start_ms: 100,
-      end_ms: 1100,
-    });
-    transcript.sample(105, true, 20);
-    transcript.sample(615, true, 20);
-    transcript.interrupt(620);
-    transcript.flush(1100);
-    expect(save).toHaveBeenCalledWith(
-      expect.objectContaining({
-        playedAnswerTranscript: 'First step.',
-        interrupted: true,
-      }),
-    );
-    expect(transcript.exchanged).toBe(true);
+it('realigns the first unpublished caption of a later reply after transport lag grows', () => {
+  const { replay, caption, sample, visible } = conversation();
+  replay.typed('First question.', 0);
+  caption('output', 'First reply.', 100, 250, 100);
+  sample(100, 300, undefined, true);
+  sample(320, 1060, undefined, false);
+  replay.typed('Second question.', 1080);
+  caption('output', 'Second reply.', 1200, 1400, 1280);
+  sample(1580, 1800, undefined, true);
+  expect([...visible.values()].map(({ text }) => text)).toEqual([
+    'First question.',
+    'First reply.',
+    'Second question.',
+    'Second reply.',
+  ]);
+});
+
+it.each([true, false])(
+  'keeps a late first teacher caption below the newer visible learner message (interrupted=%s)',
+  interrupted => {
+    const { replay, caption, sample, save, visible } = conversation();
+    sample(0, 280, true, false);
+    caption('input', 'First question?', 0, 280, 300);
+    sample(300, 780, false, false);
+    sample(800, 1080, false, true);
+    expect(replay.observeLearner(1100, true)).toBe(true);
+    if (interrupted) replay.interrupt();
+    caption('input', 'Second question?', 1100, 1120, 1120);
+    caption('output', 'Late teacher caption.', 810, 940, 1150);
+    sample(1160, 1300, true, true, !interrupted);
+    replay.flush();
+
+    expect(
+      [...visible.values()].map(({ turnIndex, text }) => [turnIndex, text]),
+    ).toEqual([
+      [1, 'First question?'],
+      [2, 'Second question?'],
+      ...(interrupted ? [] : [[2, 'Late teacher caption.']]),
+    ]);
+    expect(
+      save.mock.calls.map(([commit]) =>
+        commit.replies.map(({ text }: { text: string }) => text),
+      ),
+    ).toEqual([[], interrupted ? [] : ['Late teacher caption.']]);
+  },
+);
+
+it('retains both visible replies when another caption would overflow the aggregate save', () => {
+  const { replay, caption, sample, save, visible, onReportLimit } =
+    conversation();
+  replay.typed('Please explain.', 0);
+  const firstReply = '海'.repeat(10_000);
+  const secondReply = '山'.repeat(10_000);
+  caption('output', firstReply, 100, 250, 90);
+  sample(100, 300, undefined, true);
+  sample(320, 1080, undefined, false);
+  caption('output', secondReply, 1140, 1300, 1130);
+  sample(1140, 1320, undefined, true);
+  expect([...visible.values()].map(({ text }) => text)).toEqual([
+    'Please explain.',
+    firstReply,
+    secondReply,
+  ]);
+
+  caption('output', '界'.repeat(500), 1320, 1500, 1320);
+  sample(1340, 1520, undefined, true);
+  caption('output', 'Late caption.', 1500, 1520, 1500);
+  sample(1540, 1600, undefined, true);
+  expect(onReportLimit).toHaveBeenCalledTimes(1);
+  replay.flush();
+
+  expect([...visible.values()].map(({ text }) => text)).toEqual([
+    'Please explain.',
+    firstReply,
+    secondReply,
+  ]);
+  expect(save.mock.calls).toHaveLength(1);
+  expect(save.mock.lastCall?.[0].replies).toEqual([
+    { messageId: expect.any(String), text: firstReply },
+    { messageId: expect.any(String), text: secondReply },
+  ]);
+});
+
+it('preflights the remaining storage slot without consuming an empty microphone reservation', () => {
+  const { replay, save, visible } = conversation();
+  for (let index = 1; index < 200; index++) {
+    replay.typed(`Question ${index}`, index * 1000);
+  }
+  replay.observeLearner(200_000, true);
+  expect(replay.canSubmitTyped('Last question.')).toBe(true);
+  replay.typed('Last question.', 200_100);
+  expect(replay.canSubmitTyped('Keep this draft.')).toBe(false);
+  replay.flush();
+
+  expect(visible.size).toBe(200);
+  expect(save).toHaveBeenCalledTimes(200);
+  expect(save.mock.lastCall?.[0]).toMatchObject({
+    turnIndex: 200,
+    userTranscript: 'Last question.',
   });
+});
+
+it('rejects a late caption from retired playback even without a previous caption offset', () => {
+  const { replay, caption, sample, visible } = conversation();
+  replay.typed('First question.', 0);
+  sample(100, 300, undefined, true);
+  sample(320, 580, undefined, false);
+  replay.typed('Second question.', 600);
+  caption('output', 'Retired caption.', 100, 160, 680);
+  caption('output', 'Current caption.', 825, 1000, 860);
+  sample(850, 1090, undefined, true);
+  expect([...visible.values()].map(({ text }) => text)).toEqual([
+    'First question.',
+    'Second question.',
+    'Current caption.',
+  ]);
 });

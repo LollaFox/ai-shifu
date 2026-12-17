@@ -111,6 +111,9 @@ def _deserialize_payload(raw_payload: str) -> ElementPayloadDTO:
     live_turn_index = payload_dict.get("live_turn_index")
     if not isinstance(live_turn_index, int) or isinstance(live_turn_index, bool):
         live_turn_index = None
+    live_message_id = payload_dict.get("live_message_id")
+    if not isinstance(live_message_id, str) or not live_message_id:
+        live_message_id = None
     interrupted = payload_dict.get("interrupted")
     if not isinstance(interrupted, bool):
         interrupted = None
@@ -127,6 +130,7 @@ def _deserialize_payload(raw_payload: str) -> ElementPayloadDTO:
         live_provider=live_provider,
         live_session_bid=live_session_bid,
         live_turn_index=live_turn_index,
+        live_message_id=live_message_id,
         interrupted=interrupted,
     )
 

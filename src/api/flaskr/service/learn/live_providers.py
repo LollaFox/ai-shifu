@@ -30,7 +30,7 @@ from .gemini_live_token import (
     build_gemini_live_history_message,
     mint_gemini_live_ephemeral_token,
 )
-from .gpt_live import GptLive
+from .gpt_live import GptLive, validate_initial_question
 from .live_follow_up_admission import (
     live_follow_up_readiness,
     live_follow_up_readiness_client,
@@ -41,7 +41,7 @@ from .live_follow_up_config import (
     is_gemini_live_enabled,
     is_gpt_live_enabled,
 )
-from .live_transport import LiveConnection, LiveSetupError
+from .live_transport import LiveAdmissionMode, LiveConnection, LiveSetupError
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -49,6 +49,7 @@ if TYPE_CHECKING:
 
     from flask import Flask
 
+    from .live_follow_up_admission import AdmissionRequest
     from .live_transport import LiveHistoryTurn
 
 
@@ -103,9 +104,37 @@ class GeminiLive:
         )
 
 
-def resolve_live_transport(
-    model: str, payload: dict[str, object]
-) -> GptLive | GeminiLive:
+_LIVE_ADMISSION_MODES = {
+    GEMINI_LIVE_MODEL_ID: LiveAdmissionMode.BROWSER_CREDENTIAL,
+    GPT_LIVE_MODEL_ID: LiveAdmissionMode.SERVER_SESSION,
+}
+
+
+@dataclass(frozen=True)
+class LiveStart:
+    """Validated transport and the admission behavior it needs."""
+
+    transport: GptLive | GeminiLive
+    admission_mode: LiveAdmissionMode
+    registration_required: bool = False
+
+    def validate_operation(self, operation: AdmissionRequest, *, legacy: bool) -> None:
+        """Separate controlled typed replacement from credential rotation."""
+        if operation.gpt_replace:
+            if not self.registration_required or legacy:
+                raise_param_error("live_follow_up")
+        elif self.admission_mode is LiveAdmissionMode.SERVER_SESSION and (
+            operation.replace_session_bid or operation.takeover
+        ):
+            raise_param_error("live_follow_up")
+
+
+def supports_live_registration(model: str) -> bool:
+    """Whether the model can issue sessions that require browser confirmation."""
+    return _LIVE_ADMISSION_MODES.get(model) is LiveAdmissionMode.SERVER_SESSION
+
+
+def resolve_live_transport(model: str, payload: dict[str, object]) -> LiveStart:
     """Accept only the handshake matching this lesson's effective model."""
     if model == GPT_LIVE_MODEL_ID:
         provider = GptLive(
@@ -113,10 +142,23 @@ def resolve_live_transport(
             str(get_config("OPENAI_BASE_URL", "") or "").strip()
             or "https://api.openai.com/v1",
             payload.get("webrtc_offer"),
+            initial_question=(
+                validate_initial_question(payload["initial_question"])
+                if "initial_question" in payload
+                else ""
+            ),
         )
-        if provider.validate() and "initial_question" not in payload:
-            return provider
-    elif model == GEMINI_LIVE_MODEL_ID and "webrtc_offer" not in payload:
+        if provider.validate():
+            return LiveStart(
+                provider,
+                _LIVE_ADMISSION_MODES[model],
+                registration_required=bool(provider.initial_question),
+            )
+    elif (
+        model == GEMINI_LIVE_MODEL_ID
+        and "webrtc_offer" not in payload
+        and "initial_question" not in payload
+    ):
         key = next(
             (
                 key
@@ -126,11 +168,14 @@ def resolve_live_transport(
             "",
         )
         if key:
-            return GeminiLive(
-                key,
-                llm_routing.config_value(
-                    "GEMINI_API_BASE", lambda name: get_config(name, "")
+            return LiveStart(
+                GeminiLive(
+                    key,
+                    llm_routing.config_value(
+                        "GEMINI_API_BASE", lambda name: get_config(name, "")
+                    ),
                 ),
+                _LIVE_ADMISSION_MODES[model],
             )
     return raise_param_error("live_follow_up")
 

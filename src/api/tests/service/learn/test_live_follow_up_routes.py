@@ -550,6 +550,7 @@ def test_live_response_never_interprets_reflected_values_as_html() -> None:
     "path",
     [
         "/api/learn/shifu/course-1/live-follow-up/chapter-1/session",
+        "/api/learn/live-follow-up/session/session-1/register",
         "/api/learn/live-follow-up/session/session-1/heartbeat",
         "/api/learn/live-follow-up/session/session-1/turn",
         "/api/learn/live-follow-up/session/session-1/finalize",
@@ -560,9 +561,10 @@ def test_all_live_routes_protect_bodies_before_shared_parsing(
     monkeypatch: pytest.MonkeyPatch, path: str
 ) -> None:
     app = _route_app(monkeypatch)
+    limit = 4 * 1024 * 1024 if path.endswith("/session") else 60 * 1024
     with app.test_request_context(path, method="POST"):
-        assert get_sensitive_body_limit() == 60 * 1024
-    body = BytesIO(b"x" * (60 * 1024 + 1))
+        assert get_sensitive_body_limit() == limit
+    body = BytesIO(b"x" * (limit + 1))
     response = app.test_client().post(
         path,
         environ_overrides={
@@ -695,7 +697,13 @@ def test_session_mints_constrained_token_and_returns_no_internal_ws_or_cookie(
         }
     ]
     assert admitted == [
-        {"session_bid": "session-1", "rotation_enabled": False, "legacy": True}
+        {
+            "session_bid": "session-1",
+            "rotation_enabled": False,
+            "legacy": True,
+            "admission_mode": providers.LiveAdmissionMode.BROWSER_CREDENTIAL,
+            "register_on_connect": False,
+        }
     ]
     assert stored[0].binding.origin == "https://learn.example.com"
     assert (
@@ -1838,7 +1846,11 @@ def test_gpt_only_session_uses_course_voice_and_private_provider_context(
     assert session["audio"]["output"]["voice"] == "pearl"
     assert session["store"] is False
     assert session["client"]["data_channel"]["allowed_client_events"] == [
-        "session.close"
+        "session.close",
+        "session.thinking.append",
+    ]
+    assert {"type": "session.thinking.appended"} in session["client"]["data_channel"][
+        "allowed_server_events"
     ]
     assert "Private follow-up instructions" in session["instructions"]
     assert [
@@ -1863,6 +1875,151 @@ def test_gpt_only_session_uses_course_voice_and_private_provider_context(
         assert private not in response.get_data(as_text=True)
         assert private not in stored
     assert "private-answer" not in stored
+
+
+def test_gpt_initial_question_is_sent_once_and_not_saved_in_admission(
+    monkeypatch: pytest.MonkeyPatch, gpt_session: tuple[Flask, Mock]
+) -> None:
+    app, post = gpt_session
+    complete = Mock(return_value=True)
+    monkeypatch.setattr(routes, "complete_admission", complete)
+    question = "What happens when the empty list is copied?"
+    response = _post_session(
+        app,
+        _v2_payload(webrtc_offer=_OFFER, initial_question=f"  {question}  "),
+    )
+    envelope = response.get_json()
+    assert envelope["code"] == 0
+    assert envelope["data"]["registration_status"] == "pending"
+    provider_session = post.call_args.kwargs["json"]["session"]
+    assert (
+        sum(
+            item["content"][0]["text"] == question for item in provider_session["input"]
+        )
+        == 1
+    )
+    assert provider_session["input"][-1] == {
+        "type": "message",
+        "role": "user",
+        "content": [{"type": "input_text", "text": question}],
+    }
+    assert "aloud" in provider_session["input"][-2]["content"][0]["text"]
+    assert question not in complete.call_args.kwargs["session_payload"]
+    assert question not in response.get_data(as_text=True)
+
+
+@pytest.mark.parametrize("replace_active", [False, True])
+def test_gpt_oversized_typed_question_never_changes_ownership(
+    monkeypatch: pytest.MonkeyPatch,
+    gpt_session: tuple[Flask, Mock],
+    replace_active: bool,
+) -> None:
+    app, post = gpt_session
+    begin = Mock()
+    monkeypatch.setattr(routes, "begin_admission", begin)
+    fields = (
+        {
+            "operation": "replace",
+            "replace_session_bid": "prior-session",
+            "expected_admission_revision": "prior-revision",
+        }
+        if replace_active
+        else {}
+    )
+    with pytest.raises(AppError):
+        _post_session(
+            app,
+            _v2_payload(
+                webrtc_offer=_OFFER, initial_question=f"\ufeff{'📚' * 4000}x ", **fields
+            ),
+        )
+    begin.assert_not_called()
+    post.assert_not_called()
+
+
+def test_gpt_allows_exactly_8000_trimmed_utf16_units(
+    gpt_session: tuple[Flask, Mock],
+) -> None:
+    app, post = gpt_session
+    question = "📚" * 4000
+    response = _post_session(
+        app, _v2_payload(webrtc_offer=_OFFER, initial_question=f"\ufeff{question} ")
+    )
+    assert response.get_json()["data"]["registration_status"] == "pending"
+    session = post.call_args.kwargs["json"]["session"]
+    assert session["input"][-1]["content"][0]["text"] == question
+
+
+def test_gpt_replacement_binds_the_current_attempt_and_registers_after_issuance(
+    monkeypatch: pytest.MonkeyPatch, gpt_session: tuple[Flask, Mock]
+) -> None:
+    app, post = gpt_session
+    operation = _v2_payload(
+        operation="replace",
+        replace_session_bid="prior-session",
+        expected_admission_revision="prior-revision",
+        webrtc_offer=_OFFER,
+        initial_question="whole question " * 500,
+        visible_messages=[
+            {"role": "user", "text": "Unsaved question"},
+            {"role": "assistant", "text": "Unsaved reply"},
+        ],
+    )
+    previous = replace(
+        _stored_session(session_bid="prior-session", model=providers.GPT_LIVE_MODEL_ID),
+        admission=_v2_session().admission,
+        admission_revision="prior-revision",
+    )
+    monkeypatch.setattr(
+        routes, "load_live_follow_up_session", Mock(return_value=previous)
+    )
+    begin = Mock(return_value=_admission())
+    complete = Mock(return_value=True)
+    monkeypatch.setattr(routes, "begin_admission", begin)
+    monkeypatch.setattr(routes, "complete_admission", complete)
+    issue = _post_session(app, operation).get_json()["data"]
+    assert issue["registration_status"] == "pending"
+    assert issue["admission_revision"] == "revision-1"
+    assert begin.call_args.args[1].replace_session_bid == "prior-session"
+    assert begin.call_args.args[1].gpt_replace is True
+    assert begin.call_args.kwargs["register_on_connect"] is True
+    inputs = post.call_args.kwargs["json"]["session"]["input"]
+    assert [item["content"][0]["text"] for item in inputs[-4:-2]] == [
+        "Unsaved question",
+        "Unsaved reply",
+    ]
+    assert inputs[-1]["content"] == [
+        {"type": "input_text", "text": operation["initial_question"].strip()}
+    ]
+
+    registration = {
+        **_admission().data,
+        "operation_status": "issued",
+        "registration_status": "registered",
+    }
+    register = Mock(return_value=registration)
+    monkeypatch.setattr(routes, "register_admission", register)
+    monkeypatch.setattr(
+        routes,
+        "load_live_follow_up_session",
+        Mock(
+            return_value=session_store._decode_session(
+                complete.call_args.kwargs["session_payload"]
+            )
+        ),
+    )
+    body = {
+        "request_bid": issue["request_bid"],
+        "admission_revision": issue["admission_revision"],
+    }
+    assert _post_action(app, "register", body).get_json()["data"] == registration
+    assert (
+        _post_action(
+            app, "register", {**body, "admission_revision": "wrong"}
+        ).get_json()["data"]["error_code"]
+        == "ownership_conflict"
+    )
+    register.assert_called_once()
 
 
 def test_gpt_readiness_needs_no_gemini_discovery_or_paid_setup(
@@ -2020,7 +2177,7 @@ def test_failed_gpt_handshake_never_retries_or_discloses_late_answer(
     else:
         complete.assert_not_called()
     fail.assert_called_once()
-    undisclosed = outcome in {"rejected", "cancelled"}
+    undisclosed = outcome == "rejected"
     assert fail.call_args.kwargs["undisclosed"] is undisclosed
 
 

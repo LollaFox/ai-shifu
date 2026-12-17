@@ -63,21 +63,59 @@ Count each successful save once. A blocked Start is a readiness exposure
 denominator. If the service is ready but the owner lookup fails, Start stays
 disabled. Keep a previously confirmed `busy` state for the same panel.
 Otherwise report `checking` until the next probe.
-An accepted GPT Start counts one attempt and one terminal result.
+Each fresh GPT voice or typed start counts one `user_start` attempt and one
+terminal result, even after retirement of a previous revision.
 An applied mute toggle counts once, including unmute. Explicit resume reuses
 the connection. Count one end per connected session including a paused session.
 Use `timeout` for scheduled expiry and `connection_error` for a dropped peer.
 Only playback with a paired question contributes to exchange share. GPT
 estimates playback from the local audio signal during each caption interval.
-When an interruption cuts a caption short, only the estimated complete word
-prefix counts. Caption delivery alone never counts. Delivery failures cannot
+On interruption only the already displayed prefix counts. Caption delivery alone never counts. Delivery failures cannot
 change saving, audio, controls or history.
 
-The historical keyboard and renewal sections below apply only to Gemini.
+The historical renewal sections below apply only to Gemini.
 For either provider, a current session now blocks other Start controls even
 where server rotation is enabled. A retired revision can still be replaced.
 Both providers wait for the preceding transcript on a manual restart from the same page.
-The restricted GPT WebRTC channel never accepts keyboard questions.
+
+### GPT typed entry and replacement
+
+Compare typed adoption, delivery, first audible replies and the cost of
+restarts in the same UTC daily and seven-day aggregate report. Use the
+existing guest and member population on read and listen surfaces. Exclude
+classroom, preview, ordinary written follow-ups, passive edits, invalid
+lengths and duplicate clicks. Group by the existing course and outline
+IDs, mode, surface and `live_provider=openai`. Those five fields and the
+bounded fields below form the complete payload. Do not send question text,
+audio, session or event identifiers, token counts or provider diagnostics.
+
+- Count one `learner_voice_follow_up_text_submit` with `submission_method`
+  (keyboard or button) and `interrupted` (boolean) on successful local
+  submission. Startup input requires a connected session and a registered
+  question. A running update requires a successful send and local insertion.
+- Count `learner_voice_follow_up_text_delivery` once per attributable running
+  update outcome with `outcome` (accepted or rejected). Match by peer and
+  outgoing event ID. Missing acknowledgments remain unknown. Report raw
+  counts by outcome because startup input has no append receipt.
+- Count one `learner_voice_follow_up_text_reply` per submitted question with
+  `outcome` (audible, timeout, rejected or cancelled). The first new playback
+  wins even before a receipt. The wait ends after 20 seconds, on rejection,
+  superseding input, pause or End. Compare audible events with all text
+  submits. Captions, receipts, persistence retries and stale audio never count.
+- Count `learner_voice_follow_up_restart_attempt` once on routing a valid
+  long question to replacement. Count one
+  `learner_voice_follow_up_restart_result` with `outcome` (success, refused,
+  failed or cancelled) on registration, pre-handover refusal, failure or
+  cancellation. Divide each outcome by attempts. Neither new sessions nor
+  retries of metadata lookups enter these counts. Replacements retain the
+  original session's start, end and microphone adoption metrics.
+
+The controller keeps per-request receipt and reply state in memory and
+guards each replacement result. Report receipt counts separately from
+spoken replies and saved history. These additive events need no backfill.
+Keep earlier Gemini counts and separate the providers at rollout. Browser
+tests exercise exact payloads, duplicate or absent receipts, failure and
+throwing tracking alongside real WebRTC audio.
 
 ## Population, triggers, and deduplication
 
@@ -187,7 +225,11 @@ with terminal cancellation events: closing before ready cannot prove abandonment
 | `learner_voice_follow_up_attempt`           | Once after discovery classifies accepted input, before minting; an earlier failure emits the attempt before its result | `connection_reason`                     |
 | `learner_voice_follow_up_result`            | Once per attempt: setup and playback ready, pre-connection failure, or cancellation                              | `connection_reason`, `outcome`, `error_code` |
 | `learner_voice_follow_up_session_end`       | Once per connected session after teardown and bounded local turn reconciliation, independent of HTTP persistence | `duration_ms`, `had_exchange`, `end_reason` |
-| `learner_voice_follow_up_text_submit`       | Once per locally accepted explicit text submit, before sending/queueing; not a delivery acknowledgement          | `submission_method`, `interrupted`          |
+| `learner_voice_follow_up_text_submit`       | Once on local acceptance as defined above for GPT and before sending or queueing for Gemini                      | `submission_method`, `interrupted`          |
+| `learner_voice_follow_up_text_delivery`     | Once per matched GPT append receipt or rejection                                                                  | `outcome`                                  |
+| `learner_voice_follow_up_text_reply`        | First audible onset, timeout, rejection or cancellation for the submitted GPT question                           | `outcome`                                  |
+| `learner_voice_follow_up_restart_attempt`   | Once per GPT question routed to replacement                                                                       | none                                       |
+| `learner_voice_follow_up_restart_result`    | Once when that replacement settles                                                                                | `outcome`                                  |
 | `learner_voice_follow_up_microphone_result` | Once when an explicit on/off operation settles; editing/navigation may cancel a pending on operation             | `enabled`, `outcome`, `error_code`          |
 | `learner_voice_follow_up_mute_change`       | Once after each deliberate input-only mute or unmute                                                               | `muted`                                     |
 | `learner_voice_follow_up_pause`             | Once when an already connected session transitions from active to paused and capture/playback are stopped        | `reason`                                    |
@@ -307,8 +349,11 @@ All other fields are low-cardinality non-personal scalars:
 - `submission_method=keyboard|button`; `interrupted` is boolean.
 - `enabled` is the requested boolean microphone state.
 - `reason=panel_closed|page_hidden|audio_replaced|microphone_off` for pause events only.
-- `outcome=success|failed|cancelled`.
-- `error_code=none|microphone_denied|microphone_unavailable|microphone_busy|audio_unavailable|session_create_failed|session_expired|capacity_exceeded|origin_rejected|configuration_error|network_error|websocket_failed|server_error|unknown`.
+- `outcome=success|failed|cancelled` for connection and microphone events.
+- GPT delivery uses `outcome=accepted|rejected`, reply uses
+  `outcome=audible|timeout|rejected|cancelled` and replacement uses
+  `outcome=success|refused|failed|cancelled`.
+- `error_code=none|microphone_denied|microphone_unavailable|microphone_busy|audio_unavailable|session_create_failed|session_expired|capacity_exceeded|origin_rejected|configuration_error|network_error|websocket_failed|server_error|reply_timeout|restart_limit|text_failed|unknown`.
 - `duration_ms` is a finite nonnegative integer measured to transport teardown,
   including paused wall-clock time; it is not active-speaking time.
 - `had_exchange` means a finalized turn has a final user input and nonempty

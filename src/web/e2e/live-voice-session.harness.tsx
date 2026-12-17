@@ -5,7 +5,10 @@ import { initReactI18next } from 'react-i18next';
 import chat from '../../i18n/en-US/modules/chat.json';
 import { useLiveReadinessAnalytics } from '@/components/live-follow-up/use-live-readiness-analytics';
 import { identifyUmamiUser } from '@/lib/tracking';
-import { LiveVoiceFollowUpInput } from '@/components/live-follow-up/LiveVoiceFollowUpControls';
+import {
+  LiveVoiceFollowUpInput,
+  LiveVoiceFollowUpControls,
+} from '@/components/live-follow-up/LiveVoiceFollowUpControls';
 import {
   useLiveVoiceFollowUp,
   type LiveVoiceFollowUpHistoryTurn,
@@ -41,8 +44,11 @@ let speaker: AnalyserNode;
 GainNode.prototype.connect = new Proxy(GainNode.prototype.connect, {
   apply(connect, gain: GainNode, args) {
     const result = Reflect.apply(connect, gain, args);
-    if (args[0] === gain.context.destination && gain.gain.value > 0) {
-      speaker = gain.context.createAnalyser();
+    if (args[0] === gain.context.destination) {
+      // Mirror the destination mix. Connecting a silent capture sink must
+      // not replace the meter for the speaker, which can itself start muted.
+      if (speaker?.context !== gain.context)
+        speaker = gain.context.createAnalyser();
       Reflect.apply(connect, gain, [speaker]);
     }
     return result;
@@ -68,6 +74,8 @@ declare global {
     voiceEvents: TrackedEvent[];
     readVoiceAudio: typeof readAudio;
     savedVoiceHistory?: AskMessage[];
+    voicePreview?: boolean;
+    voiceClassroom?: boolean;
   }
 }
 window.readVoiceAudio = readAudio;
@@ -88,6 +96,7 @@ Object.assign(window, {
 identifyUmamiUser({ user_id: 'voice-test' });
 
 function Composer() {
+  const [draft, setDraft] = useState('');
   const [history, setHistory] = useState<AskMessage[]>(() =>
     normalizeAskMessageList(window.savedVoiceHistory),
   );
@@ -108,13 +117,13 @@ function Composer() {
     liveProvider: location.search === '?openai' ? 'openai' : 'google',
     shifuBid: 'course',
     outlineBid: 'lesson',
-    previewMode: false,
+    previewMode: !!window.voicePreview,
     learningMode: 'read',
-    sessionScope: 'read',
+    sessionScope: window.voiceClassroom ? 'classroom' : 'read',
   });
   useLiveReadinessAnalytics({
     enabled: true,
-    previewMode: false,
+    previewMode: !!window.voicePreview,
     shifuBid: 'course',
     outlineBid: 'lesson',
     anchorElementBid: 'anchor',
@@ -129,10 +138,24 @@ function Composer() {
       <LiveVoiceFollowUpInput
         controller={controller}
         target={{ anchorElementBid: 'anchor', surface: 'read_content' }}
-        value=''
-        onChange={() => {}}
-        onSend={() => {}}
+        value={draft}
+        onChange={event => setDraft(event.target.value)}
+        onSend={method => {
+          void controller
+            .sendText(
+              { anchorElementBid: 'anchor', surface: 'read_content' },
+              draft,
+              method,
+            )
+            .then(sent => {
+              if (sent) setDraft(current => (draft === current ? '' : current));
+            });
+        }}
         mobile={false}
+      />
+      <LiveVoiceFollowUpControls
+        controller={controller}
+        target={{ anchorElementBid: 'anchor', surface: 'read_content' }}
       />
       <ol>
         {history.map(message => (
