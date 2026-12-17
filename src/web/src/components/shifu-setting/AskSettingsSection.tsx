@@ -240,7 +240,9 @@ export default function AskSettingsSection({
                     aria-label={t('module.shifuSetting.liveVoiceLabel')}
                   >
                     <SelectValue>
-                      {!liveVoices.length ? liveVoice : undefined}
+                      {liveVoices.some(voice => voice.voice_id === liveVoice)
+                        ? undefined
+                        : liveVoice}
                     </SelectValue>
                   </SelectTrigger>
                   <SelectContent>

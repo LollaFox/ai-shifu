@@ -1095,6 +1095,24 @@ describe('ShifuSettingDialog analytics producer', () => {
       mockGetShifuDetail.mockResolvedValue(course);
     });
 
+    it('shows a saved voice missing from the current Live catalog until a replacement is chosen', async () => {
+      mockGetShifuDetail.mockResolvedValue({
+        ...course,
+        ask_model: gpt.model,
+        ask_provider_config: liveConfig('retired-voice'),
+      });
+      renderOpenSettings();
+      await screen.findByDisplayValue(course.name);
+
+      expect(voicePicker()).toHaveTextContent('retired-voice');
+      openPicker(voicePicker());
+      expect(
+        screen.queryByRole('option', { name: 'retired-voice' }),
+      ).toBeNull();
+      choose('cedar');
+      expect(voicePicker()).toHaveTextContent('cedar');
+    });
+
     it('limits voices to the selected Live model and replaces incompatible selections', async () => {
       renderOpenSettings();
       await screen.findByDisplayValue(course.name);
