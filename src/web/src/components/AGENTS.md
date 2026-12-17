@@ -25,6 +25,12 @@ the root and `src/web/AGENTS.md`; the constraints below are local.
 - Do not copy interaction or streaming behavior between components when an
   existing shared component or skill already describes it.
 
+## Rule enforcement
+
+| Rule                                                                                         | Enforcement                                                                                                                                                                       |
+| -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| When hiding a mounted form, keep its draft state and end effects owned by the visible visit. | `RetainedPanel` takes a required `active` prop and provides that visibility to descendants through `usePanelActive`. `PhoneLogin.test.tsx` settles CAPTCHA retries across visits. |
+
 ## Tests
 
 `cd src/web && npm run test -- src/components/`
