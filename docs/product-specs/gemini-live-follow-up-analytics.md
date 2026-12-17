@@ -60,8 +60,9 @@ Never collect audio, captions, model responses, SDP, credentials or device IDs.
 
 Count each successful save once. A blocked Start is a readiness exposure
 (`busy`, once per panel opening like other states), outside the connection
-denominator. If the service is ready but the session owner cannot be
-confirmed, keep Start disabled and report `checking` until the next probe.
+denominator. If the service is ready but the owner lookup fails, Start stays
+disabled. Keep a previously confirmed `busy` state for the same panel.
+Otherwise report `checking` until the next probe.
 An accepted GPT Start counts one attempt and one terminal result.
 An applied mute toggle counts once, including unmute. Explicit resume reuses
 the connection. Count one end per connected session including a paused session.

@@ -49,6 +49,25 @@ describe('GPT spoken transcript', () => {
     );
   });
 
+  it.each([
+    [0, 1, 2, 3],
+    [3, 0, 1, 2],
+  ])('aligns the first reply when caption %i arrives first', (...order) => {
+    const { transcript, save, caption } = conversation();
+    caption('input', 'Count to four', 600, 1245);
+    transcript.sample(2660, true, 85);
+    transcript.sample(3500, true, 85);
+    transcript.sample(3520, false, 85);
+    const words = ['One', ' two', ' three', ' four'];
+    order.forEach((word, i) =>
+      caption('output', words[word], 1400 + word * 200, 3600 + i * 20),
+    );
+    transcript.flush(4000);
+    expect(save).toHaveBeenCalledWith(
+      expect.objectContaining({ playedAnswerTranscript: 'One two three four' }),
+    );
+  });
+
   it('does not stretch a stale caption to the first audible reply', () => {
     const { transcript, save, caption } = conversation();
     caption('input', 'How?', 0, 250);
@@ -62,31 +81,39 @@ describe('GPT spoken transcript', () => {
     );
   });
 
-  it('keeps a late word before an interruption that precedes the first teacher caption', () => {
-    const { transcript, save, caption } = conversation();
-    transcript.sample(600, false, 85, true);
-    caption('input', 'Count to six', 600, 1245);
-    transcript.sample(countingClipEnd, false, 85, true);
-    transcript.sample(3218, true, 85);
-    transcript.sample(3400, true, 85);
-    transcript.interrupt(3420);
-    transcript.sample(3420, false, 85, true);
-    transcript.sample(3810, false, 85, true);
-    caption('output', 'Sure.', 2200, 3850);
-    caption('input', ' slowly?', 2600, 3980);
-    caption('input', 'What now?', 3400, 4300, 3800);
-    transcript.flush(4500);
-    expect(
-      save.mock.calls.map(([t]) => [
-        t.userTranscript,
-        t.playedAnswerTranscript,
-        t.interrupted,
-      ]),
-    ).toEqual([
-      ['Count to six slowly?', 'Sure.', true],
-      ['What now?', '', false],
-    ]);
-  });
+  it.each([
+    [2600, 2800, 3400],
+    [3300, 3400, 3400],
+    [2600, 2800, 3300],
+    [3230, 3430, 3430],
+  ])(
+    'keeps a late word at %i–%i ms before the interruption at %i ms',
+    (wordStart, wordEnd, nextStart) => {
+      const { transcript, save, caption } = conversation();
+      transcript.sample(600, false, 85, true);
+      caption('input', 'Count to six', 600, 1245);
+      transcript.sample(countingClipEnd, false, 85, true);
+      transcript.sample(3218, true, 85);
+      transcript.sample(3400, true, 85);
+      transcript.interrupt(3420);
+      transcript.sample(3420, false, 85, true);
+      transcript.sample(3810, false, 85, true);
+      caption('output', 'Sure.', 2200, 3850);
+      caption('input', ' slowly?', wordStart, 3980, wordEnd);
+      caption('input', 'What now?', nextStart, 4300, 3800);
+      transcript.flush(4500);
+      expect(
+        save.mock.calls.map(([t]) => [
+          t.userTranscript,
+          t.playedAnswerTranscript,
+          t.interrupted,
+        ]),
+      ).toEqual([
+        ['Count to six slowly?', 'Sure.', true],
+        ['What now?', '', false],
+      ]);
+    },
+  );
 
   it.each([2400, 3150])(
     'keeps a trailing word at %i ms with its question when the mic is hearing the next one',

@@ -28,11 +28,24 @@ export const useLiveFollowUpReadiness = (
     state: 'checking' as LiveReadinessState,
   });
   const prepare = useCallback(() => setEnabledScope(scope), [scope]);
+  const updateReadiness = useCallback(
+    (state: LiveReadinessState) => {
+      // An inconclusive owner refresh cannot clear a confirmed busy panel.
+      setSnapshot(previous =>
+        previous.scope === scope &&
+        previous.state === 'busy' &&
+        state === 'checking'
+          ? previous
+          : { scope, state },
+      );
+    },
+    [scope],
+  );
   const refresh = useCallback(() => {
-    setSnapshot({ scope, state: 'checking' });
+    updateReadiness('checking');
     setEnabledScope(scope);
     setRevision(value => value + 1);
-  }, [scope]);
+  }, [scope, updateReadiness]);
 
   useEffect(() => {
     if (enabledScope !== scope || !scope || active) return;
@@ -70,14 +83,14 @@ export const useLiveFollowUpReadiness = (
             state = 'checking';
           }
         }
-        setSnapshot({ scope, state });
+        updateReadiness(state);
         if (Number.isFinite(result.retry_after_ms))
           delay = Math.min(30000, Math.max(1000, result.retry_after_ms!));
       } catch {
         // Unknown ownership keeps Start gated until the next probe without
         // reporting a provider failure after its readiness check succeeded.
         if (!disposed && !document.hidden && abort === current)
-          setSnapshot({ scope, state: ready ? 'checking' : 'unavailable' });
+          updateReadiness(ready ? 'checking' : 'unavailable');
       } finally {
         clearTimeout(timeout);
         if (abort === current) {
@@ -113,7 +126,7 @@ export const useLiveFollowUpReadiness = (
       abort?.abort();
       document.removeEventListener('visibilitychange', visibility);
     };
-  }, [enabledScope, revision, scope, provider, active]);
+  }, [enabledScope, revision, scope, provider, active, updateReadiness]);
 
   return {
     readiness:
