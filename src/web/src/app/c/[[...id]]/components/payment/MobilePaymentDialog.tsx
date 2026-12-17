@@ -635,7 +635,8 @@ export const MobilePaymentDialog = ({
                                     <Image
                                       className={styles.payChannelIcon}
                                       src={weixinIcon}
-                                      alt={t('module.pay.wechatPay')}
+                                      alt=''
+                                      aria-hidden
                                     />
                                     <span className={styles.payChannelTitle}>
                                       {t('module.pay.wechatPay')}
@@ -661,7 +662,8 @@ export const MobilePaymentDialog = ({
                                     <Image
                                       className={styles.payChannelIcon}
                                       src={zhifuboIcon}
-                                      alt={t('module.pay.alipay')}
+                                      alt=''
+                                      aria-hidden
                                     />
                                     <span className={styles.payChannelTitle}>
                                       {t('module.pay.alipay')}

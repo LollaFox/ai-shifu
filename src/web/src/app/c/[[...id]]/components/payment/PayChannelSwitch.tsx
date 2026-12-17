@@ -42,7 +42,8 @@ export const PayChannelSwitchItem = memo(
         <Image
           className={styles.channelIcon}
           src={selected ? iconSelected : icon}
-          alt={text}
+          alt=''
+          aria-hidden
         />
         <div className={styles.channelText}>{text}</div>
       </div>
