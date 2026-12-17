@@ -41,7 +41,9 @@ export const upsertAskMessageByParent = (
   const nextMessage: ChatContentItem = {
     element_bid: resolvedMessageElementBid,
     run_event_seq: params.messageRunEventSeq,
-    is_dictation_anchor: params.messageIsDictationAnchor,
+    ...(params.messageIsDictationAnchor !== undefined
+      ? { is_dictation_anchor: params.messageIsDictationAnchor }
+      : {}),
     generated_block_bid:
       params.messageGeneratedBlockBid || resolvedMessageElementBid,
     parent_element_bid: parentElementBid,

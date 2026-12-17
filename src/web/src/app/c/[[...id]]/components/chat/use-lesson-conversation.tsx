@@ -1206,6 +1206,7 @@ function useLessonConversation({
                     messageContent: elementRecord.content || '',
                     messagePayload: elementRecord.payload,
                     messageRunEventSeq: elementRecord.run_event_seq,
+                    messageIsDictationAnchor: elementRecord.is_dictation_anchor,
                     insertionMode: 'anchor',
                   }),
                 );

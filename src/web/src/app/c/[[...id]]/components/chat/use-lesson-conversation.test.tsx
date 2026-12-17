@@ -4443,6 +4443,7 @@ describe('useLessonConversation stream cleanup', () => {
           element_bid: 'feedback-answer-1',
           generated_block_bid: 'feedback-generated-1',
           element_type: 'answer',
+          is_dictation_anchor: false,
           content: '答对了，继续看下一个坑。',
         },
       });
@@ -4459,6 +4460,7 @@ describe('useLessonConversation stream cleanup', () => {
         expect.objectContaining({
           element_bid: 'feedback-answer-1',
           type: 'answer',
+          is_dictation_anchor: false,
           content: '答对了，继续看下一个坑。',
         }),
       ]),
