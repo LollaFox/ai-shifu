@@ -1,4 +1,4 @@
-"""Exercise follow-up dictation separately from a live conversation."""
+"""Exercise dictation for follow-ups and lesson answers outside voice chat."""
 
 import io
 import os
@@ -41,7 +41,13 @@ def setup(monkeypatch: pytest.MonkeyPatch) -> RouteSetup:
         structure=None,
     )
     monkeypatch.setattr(routes, "resolve_lesson_source", Mock(return_value=source))
-    monkeypatch.setattr(routes, "_load_anchor", Mock(return_value=source))
+    anchor = SimpleNamespace(
+        progress_record_bid="record",
+        element_type="interaction",
+        is_final=1,
+        content_text="?[...Your answer]",
+    )
+    monkeypatch.setattr(routes, "_load_anchor", Mock(return_value=anchor))
     monkeypatch.setattr(
         routes, "get_follow_up_info_v2", Mock(return_value=SimpleNamespace(ask_mode=1))
     )
@@ -105,6 +111,64 @@ def test_transcription_is_private_and_independent_of_voice_chat(
 
 
 @pytest.mark.parametrize(
+    "prompt",
+    [
+        "?[%{{nickname}}...Your nickname]",
+        "?[{{answer}}]",
+        "?[...Any answer]",
+        "?[{{choice}}Tea|Coffee|...Other]",
+        "?[A||B||...Other]",
+    ],
+)
+def test_lesson_answer_can_be_dictated_without_follow_ups(
+    setup: RouteSetup, prompt: str
+) -> None:
+    client, access, send = setup
+    routes.get_follow_up_info_v2.return_value.ask_mode = ASK_MODE_DISABLE
+    routes._load_anchor.return_value.content_text = prompt
+    response = upload(client, input_kind="interaction", anchor_element_bid="prompt")
+    assert response.get_json()["data"] == {"text": "A question?"}
+    access.assert_called_once()
+    routes._load_anchor.assert_called_once_with(
+        shifu_bid="course",
+        outline_bid="lesson",
+        user_bid="user-1",
+        anchor_element_bid="prompt",
+    )
+    routes.get_follow_up_info_v2.assert_not_called()
+    send.assert_called_once()
+    # The same control does not grant follow-up access.
+    with pytest.raises(AppError):
+        upload(client, anchor_element_bid="prompt")
+    send.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"progress_record_bid": "old"},
+        {"element_type": "text"},
+        {"is_final": 0},
+        {"content_text": "not an interaction"},
+        {"content_text": "?[Choose|Skip]"},
+        {"content_text": "?[%{{sys_lesson_feedback_score}}1|2|...Comment]"},
+        {"content_text": "?[Pay//_sys_pay|...Other]"},
+        {"content_text": "?[Login//_sys_login|...Other]"},
+        {"content_text": "?[Next//_sys_next_chapter|...Other]"},
+    ],
+)
+def test_answer_dictation_requires_an_active_free_text_control(
+    setup: RouteSetup, overrides: dict[str, object]
+) -> None:
+    client, _, send = setup
+    vars(routes._load_anchor.return_value).update(overrides)
+    with pytest.raises(AppError):
+        upload(client, input_kind="interaction")
+    send.assert_not_called()
+    audio.cache.incr.assert_not_called()
+
+
+@pytest.mark.parametrize(
     "case",
     [
         "disabled",
@@ -112,6 +176,7 @@ def test_transcription_is_private_and_independent_of_voice_chat(
         "course",
         "stale",
         "blocked",
+        "unknown_kind",
         "rate",
         "site",
         "missing",
@@ -146,6 +211,7 @@ def test_no_paid_request_on_rejection(
     if case == "site":
         audio.cache.incr.side_effect = [1, 601]
     overrides = {
+        "unknown_kind": {"input_kind": "other"},
         "missing": {"file": None},
         "empty": {"pcm": b""},
         "invalid": {"pcm": PCM + b"x"},
@@ -272,8 +338,10 @@ def test_paid_attempts_count_provider_errors_and_reset_on_the_hour(
     with pytest.raises(AppError):
         upload(client)
     send.side_effect = None
-    with pytest.raises(AppError):
-        upload(client)
+    # A failed follow-up still consumes the attempt shared with lesson answers.
+    with pytest.raises(AppError) as exc:
+        upload(client, input_kind="interaction")
+    assert exc.value.code == 4024
     send.assert_called_once()
     assert int(counter.get("dictation:0:site")) == 600
     clock.return_value = 3600
@@ -329,7 +397,13 @@ def test_deployment_switch_requires_credentials(
     assert not config.is_follow_up_dictation_enabled()
     values["FOLLOW_UP_DICTATION_ENABLED"] = True
     assert not config.is_follow_up_dictation_enabled()
+    values["FOLLOW_UP_DICTATION_MODEL"] = "openai/gpt-transcribe"
+    assert not config.is_follow_up_dictation_enabled()
     values["OPENAI_API_KEY"] = "test"
+    for unavailable in ("", "other/gpt-transcribe", "openai/unknown"):
+        values["FOLLOW_UP_DICTATION_MODEL"] = unavailable
+        assert not config.is_follow_up_dictation_enabled()
+    values["FOLLOW_UP_DICTATION_MODEL"] = "openai/gpt-transcribe"
     assert config.is_follow_up_dictation_enabled()
     values["FOLLOW_UP_DICTATION_ENABLED"] = "false"
     assert not config.is_follow_up_dictation_enabled()

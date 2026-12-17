@@ -628,6 +628,7 @@ describe('AskBlock', () => {
         </AppContext.Provider>
       );
       const { rerender } = render(panel(controller));
+      expect(screen.queryByLabelText('module.chat.dictationStart')).toBeNull();
       const status = screen.getByRole('status');
       expect(status).toBeEmptyDOMElement();
       expect(status).toHaveClass('sr-only');

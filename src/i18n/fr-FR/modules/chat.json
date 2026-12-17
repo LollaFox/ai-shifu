@@ -15,6 +15,10 @@
     "entryCount": "{count, plural, one {# entrée de journal capturée sur cette page} other {# entrées de journal capturées sur cette page}}",
     "title": "Console de débogage"
   },
+  "dictationAnswerFailed": "Impossible de transcrire votre réponse. Réessayez ou saisissez votre réponse.",
+  "dictationAnswerPending": "Transcription de la réponse",
+  "dictationAnswerRecording": "Enregistrement de la réponse",
+  "dictationAnswerStart": "Dicter une réponse",
   "dictationCancel": "Annuler la dictée",
   "dictationFailed": "Impossible de transcrire votre question. Réessayez ou saisissez votre question.",
   "dictationPending": "Transcription de la question",

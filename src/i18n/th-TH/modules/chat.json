@@ -15,6 +15,10 @@
     "entryCount": "บันทึกจากหน้านี้ {count} รายการ",
     "title": "คอนโซลดีบัก"
   },
+  "dictationAnswerFailed": "ถอดเสียงคำตอบไม่ได้ โปรดลองอีกครั้งหรือพิมพ์คำตอบ",
+  "dictationAnswerPending": "กำลังถอดเสียงคำตอบ",
+  "dictationAnswerRecording": "กำลังบันทึกคำตอบ",
+  "dictationAnswerStart": "ป้อนคำตอบด้วยเสียง",
   "dictationCancel": "ยกเลิกการป้อนด้วยเสียง",
   "dictationFailed": "ถอดเสียงคำถามไม่ได้ โปรดลองอีกครั้งหรือพิมพ์คำถาม",
   "dictationPending": "กำลังถอดเสียงคำถาม",

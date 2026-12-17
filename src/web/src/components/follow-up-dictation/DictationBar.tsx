@@ -15,9 +15,11 @@ type Dictation = ReturnType<typeof useFollowUpDictation>;
 export function DictateButton({
   start,
   disabled,
+  answer = false,
 }: {
   start: Dictation['start'];
   disabled: boolean;
+  answer?: boolean;
 }) {
   const { t } = useTranslation();
   return (
@@ -25,7 +27,11 @@ export function DictateButton({
       type='button'
       className={styles.mic}
       disabled={disabled}
-      aria-label={t('module.chat.dictationStart')}
+      aria-label={
+        answer
+          ? t('module.chat.dictationAnswerStart')
+          : t('module.chat.dictationStart')
+      }
       onKeyDown={event => {
         if (event.repeat) event.preventDefault();
       }}
@@ -112,9 +118,9 @@ export function DictationFrame({
   );
 }
 
-function DictationBar({ dictation }: { dictation: Dictation }) {
+export function DictationBar({ dictation }: { dictation: Dictation }) {
   const { t } = useTranslation();
-  const { phase, cancel, finish, levels } = dictation;
+  const { phase, cancel, finish, levels, isAnswer } = dictation;
   const recording = phase === 'recording';
   const discardRef = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
@@ -131,7 +137,7 @@ function DictationBar({ dictation }: { dictation: Dictation }) {
     }
   }, [phase]);
   return (
-    <div
+    <span
       className={styles.bar}
       onKeyDown={event => {
         if (event.key === 'Escape') {
@@ -145,11 +151,15 @@ function DictationBar({ dictation }: { dictation: Dictation }) {
         className='sr-only'
         role='status'
       >
-        {recording
-          ? t('module.chat.dictationRecording')
-          : phase === 'starting'
-            ? t('module.chat.dictationPreparing')
-            : t('module.chat.dictationPending')}
+        {phase === 'starting'
+          ? t('module.chat.dictationPreparing')
+          : recording
+            ? isAnswer
+              ? t('module.chat.dictationAnswerRecording')
+              : t('module.chat.dictationRecording')
+            : isAnswer
+              ? t('module.chat.dictationAnswerPending')
+              : t('module.chat.dictationPending')}
       </span>
       <button
         type='button'
@@ -199,6 +209,6 @@ function DictationBar({ dictation }: { dictation: Dictation }) {
           aria-hidden
         />
       </button>
-    </div>
+    </span>
   );
 }

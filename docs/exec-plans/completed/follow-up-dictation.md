@@ -12,12 +12,18 @@ owns the interaction and analytics contract.
 - [x] 2026-12-17 07:35 UTC — Added bounded transcription and recording controls.
 - [x] 2026-12-17 07:41 UTC — Verified submission, cancellation, limits and lesson access.
 
+- [x] 2026-12-17 08:58 UTC — Matched the text and Live frames and confirmed the separate lesson-answer path.
+- [x] 2026-12-17 09:03 UTC — Enabled dictation on editable lesson answers and required a configured model.
+- [x] 2026-12-17 09:07 UTC — Verified eligibility, unchanged answer width, delivery and Voice Chat independence.
+
 ## Surprises & Discoveries
 
 The Voice Chat meter includes playback and silence animation. The dictation
 waveform must use the learner's input samples alone. A browser test exposed
 a cursor reset when discarding and recording again. Restoring the selection
-when the textarea remounts keeps the next transcript in the right place.
+after recording keeps the next transcript in the right place. MarkdownFlow
+owns its answer fields and Send controls. Keep those controls responsible
+for serialization.
 
 ## Decision Log
 
@@ -36,6 +42,11 @@ The five existing voice browser tests passed. Type checking reproduced the
 same nine errors on the unmodified baseline. Recognition quality and real
 devices still need evaluation on an enabled deployment.
 
+The nickname answer measured 500px on desktop and 300px at a 360px viewport
+with or without the dictation controls. Chromium confirmed that Stop edits and
+Send keeps the original variable binding. The API rejected missing models and
+non-text controls before transcription. No paid provider calls were used.
+
 ## Context and Orientation
 
 AskBlock owns the draft in the read and listen views. Its two submission
@@ -46,6 +57,11 @@ lesson authorization and the shared provider resolver owns model routing.
 
 Gate the feature in runtime config, enforce access before paid calls, add
 microphone-only capture and cover both input variants with tests.
+
+The answer input reuses the same capture hook, access checks and quotas.
+Check the actual editable control and the current interaction anchor in
+reading and listening modes. Require a configured model before enabling
+either dictation path and keep the Voice Chat microphone independent.
 
 ## Concrete Steps
 

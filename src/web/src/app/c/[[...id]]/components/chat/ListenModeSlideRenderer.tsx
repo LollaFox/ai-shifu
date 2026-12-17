@@ -22,6 +22,8 @@ import {
 } from '@/components/ui/Popover';
 import { lessonFeedbackInteractionDefaultValueOptions } from '@/lib/lesson-feedback-interaction-defaults';
 import { resolveInteractionSubmission } from '@/lib/interaction-user-input';
+import { LessonAnswerDictation } from '@/components/follow-up-dictation/LessonAnswerDictation';
+import { liveVoiceBlocksDictation } from './live-voice-follow-up-mode';
 import { useLearnerImages } from '@/hooks/use-learner-images';
 import {
   serializeLearnerImageSubmission,
@@ -2600,6 +2602,23 @@ const ListenModeSlideRenderer = ({
             ? createPortal(desktopAskOverlay, fullscreenPortalContainer)
             : desktopAskOverlay
           : null}
+        {acceptsImages &&
+          imageTarget?.blockBid &&
+          shifuBid &&
+          lessonId &&
+          !liveVoiceBlocksDictation(liveVoice) && (
+            <LessonAnswerDictation
+              root={slideShellRef}
+              mode='listen'
+              target={{
+                shifuBid,
+                outlineBid: lessonId,
+                elementBid: imageTarget.blockBid,
+                preview: previewMode,
+              }}
+              uploading={imagesUploading}
+            />
+          )}
         <Slide
           showImageInput={acceptsImages}
           imageInput={

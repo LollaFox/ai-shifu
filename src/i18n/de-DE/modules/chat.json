@@ -15,6 +15,10 @@
     "entryCount": "{count, plural, one {# Protokolleintrag auf dieser Seite erfasst} other {# Protokolleinträge auf dieser Seite erfasst}}",
     "title": "Debug-Konsole"
   },
+  "dictationAnswerFailed": "Die Antwort konnte nicht transkribiert werden. Versuchen Sie es erneut oder geben Sie Ihre Antwort ein.",
+  "dictationAnswerPending": "Antwort wird transkribiert",
+  "dictationAnswerRecording": "Antwort wird aufgenommen",
+  "dictationAnswerStart": "Antwort diktieren",
   "dictationCancel": "Diktat abbrechen",
   "dictationFailed": "Die Frage konnte nicht transkribiert werden. Versuchen Sie es erneut oder geben Sie Ihre Frage ein.",
   "dictationPending": "Frage wird transkribiert",

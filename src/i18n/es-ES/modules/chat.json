@@ -15,6 +15,10 @@
     "entryCount": "{count, plural, one {# registro capturado en esta página} other {# registros capturados en esta página}}",
     "title": "Consola de depuración"
   },
+  "dictationAnswerFailed": "No se pudo transcribir tu respuesta. Inténtalo de nuevo o escribe tu respuesta.",
+  "dictationAnswerPending": "Transcribiendo la respuesta",
+  "dictationAnswerRecording": "Grabando la respuesta",
+  "dictationAnswerStart": "Dictar una respuesta",
   "dictationCancel": "Cancelar dictado",
   "dictationFailed": "No se pudo transcribir tu pregunta. Inténtalo de nuevo o escribe tu pregunta.",
   "dictationPending": "Transcribiendo la pregunta",

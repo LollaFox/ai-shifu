@@ -24,6 +24,7 @@ class EnvironmentConfigError(Exception):
 
 
 MAX_COURSE_PRICE = Decimal("99999999.99")
+FOLLOW_UP_DICTATION_MODEL_ID = "openai/gpt-transcribe"
 
 
 def parse_nonnegative_cent_amount(value: object) -> Decimal:
@@ -758,9 +759,20 @@ Default: "phone".""",
         name="FOLLOW_UP_DICTATION_ENABLED",
         default=False,
         type=bool,
-        description="Enable paid OpenAI file transcription for follow-up drafts. Requires OPENAI_API_KEY.",
+        description=(
+            "Enable paid transcription for lesson answers and follow-ups. "
+            "Requires FOLLOW_UP_DICTATION_MODEL and OPENAI_API_KEY."
+        ),
         group="llm",
-        required=False,
+    ),
+    "FOLLOW_UP_DICTATION_MODEL": EnvVar(
+        name="FOLLOW_UP_DICTATION_MODEL",
+        default="",
+        description=(
+            f"Set to {FOLLOW_UP_DICTATION_MODEL_ID} to configure dictation. "
+            "A blank or unsupported model hides the dictation microphone."
+        ),
+        group="llm",
     ),
     "GEMINI_LIVE_ENABLED": EnvVar(
         name="GEMINI_LIVE_ENABLED",
@@ -2855,8 +2867,11 @@ def is_follow_up_dictation_enabled() -> bool:
     enabled = (
         str(get_config("FOLLOW_UP_DICTATION_ENABLED", default=False)).strip().lower()
     )
-    return enabled in {"1", "true", "yes", "on"} and bool(
-        str(get_config("OPENAI_API_KEY", "") or "").strip()
+    return (
+        enabled in {"1", "true", "yes", "on"}
+        and str(get_config("FOLLOW_UP_DICTATION_MODEL", "") or "").strip()
+        == FOLLOW_UP_DICTATION_MODEL_ID
+        and bool(str(get_config("OPENAI_API_KEY", "") or "").strip())
     )
 
 

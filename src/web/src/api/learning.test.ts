@@ -82,6 +82,24 @@ it('uploads a single bounded dictation clip with its anchor through the request 
   expect((body.get('file') as File).type).toBe('audio/pcm');
 });
 
+it('marks a spoken lesson answer with its interaction anchor', () => {
+  void transcribeFollowUp(
+    {
+      shifuBid: 's',
+      outlineBid: 'o',
+      elementBid: 'nickname',
+      preview: false,
+      inputKind: 'interaction',
+    },
+    new Blob(['audio'], { type: 'audio/pcm' }),
+    new AbortController().signal,
+  );
+  const body = jest.mocked(request.post).mock.calls.at(-1)![1] as FormData;
+  expect(body.get('input_kind')).toBe('interaction');
+  expect(body.get('anchor_element_bid')).toBe('nickname');
+  expect(body.get('preview_mode')).toBe('false');
+});
+
 describe('getRunMessage language snapshot', () => {
   beforeEach(() => {
     jest.clearAllMocks();

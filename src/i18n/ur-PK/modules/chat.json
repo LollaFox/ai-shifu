@@ -15,6 +15,10 @@
     "entryCount": "اس صفحے پر درج شدہ لاگ کی تعداد: {count}",
     "title": "ڈیبگ کنسول"
   },
+  "dictationAnswerFailed": "آپ کے جواب کو متن میں تبدیل نہیں کیا جا سکا۔ دوبارہ کوشش کریں یا اپنا جواب ٹائپ کریں۔",
+  "dictationAnswerPending": "جواب کو متن میں تبدیل کیا جا رہا ہے",
+  "dictationAnswerRecording": "جواب ریکارڈ ہو رہا ہے",
+  "dictationAnswerStart": "بول کر جواب لکھیں",
   "dictationCancel": "صوتی ان پٹ منسوخ کریں",
   "dictationFailed": "آپ کے سوال کو متن میں تبدیل نہیں کیا جا سکا۔ دوبارہ کوشش کریں یا اپنا سوال ٹائپ کریں۔",
   "dictationPending": "سوال کو متن میں تبدیل کیا جا رہا ہے",

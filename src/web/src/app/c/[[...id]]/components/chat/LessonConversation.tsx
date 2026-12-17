@@ -119,6 +119,7 @@ import {
 import { useLiveVoiceFollowUp } from '@/components/live-follow-up/use-live-voice-follow-up';
 import {
   hasLiveVoiceFollowUpHistory,
+  liveVoiceBlocksDictation,
   resolveFollowUpPresentationMode,
   resolveLiveVoiceFollowUpAvailability,
 } from './live-voice-follow-up-mode';
@@ -1820,6 +1821,14 @@ export const LessonConversation = ({
                       */}
                       <ContentBlock
                         learnerImagesEnabled
+                        answerCourseId={shifuBid}
+                        answerLessonId={
+                          isCourseInteraction &&
+                          !isOutputInProgress &&
+                          !liveVoiceBlocksDictation(liveVoiceFollowUp)
+                            ? resolvedLessonId
+                            : undefined
+                        }
                         previewMode={previewMode}
                         item={item}
                         contentLanguage={contentLanguage}

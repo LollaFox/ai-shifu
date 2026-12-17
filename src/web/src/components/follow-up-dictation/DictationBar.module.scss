@@ -94,6 +94,8 @@
   flex: 1;
   min-width: 0;
   height: 24px;
+  // MarkdownFlow gives embedded SVGs an automatic height based on width.
+  max-height: 24px;
   margin-inline: 6px;
 }
 
@@ -112,5 +114,56 @@
 
   &:enabled:hover {
     background-color: color-mix(in srgb, var(--primary), black 12%);
+  }
+}
+
+// The renderer supplies the original width and the row with upload and Send.
+// Keep both in layout so an answer with images or wrapped text stays put.
+:global([data-slot='input-group']):has(> .answerControls) {
+  position: relative;
+  border-radius: 28px;
+  font-family: var(--font-app-sans, sans-serif);
+
+  textarea {
+    padding-inline-end: 40px !important;
+  }
+  &:focus-within {
+    border-color: var(--primary);
+  }
+
+  &:has(> .answerControls[data-recording]) > :not(.answerControls) {
+    visibility: hidden;
+  }
+}
+
+.answerControls {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+
+  > .mic,
+  > .bar {
+    pointer-events: auto;
+    position: absolute;
+    inset-block-end: 0;
+  }
+
+  > .mic {
+    inset-inline-end: 38px;
+  }
+
+  > .bar {
+    inset-inline: 0;
+  }
+}
+
+:global(.multi-select-input-row) {
+  .answerControls > .mic {
+    inset-inline-end: 3px;
+  }
+
+  &:has(.answerControls[data-recording])
+    :global(.multi-select-confirm-wrapper) {
+    visibility: hidden;
   }
 }

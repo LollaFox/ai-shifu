@@ -1,4 +1,4 @@
-"""Authenticated follow-up dictation and browser-direct Gemini Live routes."""
+"""Authenticated lesson dictation and browser-direct Gemini Live routes."""
 
 from __future__ import annotations
 
@@ -39,6 +39,7 @@ from flaskr.service.learn.agent.lesson_source import resolve_lesson_source
 from flaskr.service.learn.ask.context import (
     build_follow_up_conversation_context,
 )
+from flaskr.service.learn.const import CONTEXT_INTERACTION_LESSON_FEEDBACK_SCORE
 from flaskr.service.learn.follow_up_dictation import MAX_PCM_BYTES, transcribe_recording
 from flaskr.service.learn.gemini_live_token import (
     GEMINI_LIVE_CONSTRAINED_ENDPOINT,
@@ -52,7 +53,11 @@ from flaskr.service.learn.gemini_live_token import (
     build_gemini_live_history_message,
     mint_gemini_live_ephemeral_token,
 )
-from flaskr.service.learn.learn_dtos import LearnOutlineItemInfoDTO, OutlineType
+from flaskr.service.learn.learn_dtos import (
+    ElementType,
+    LearnOutlineItemInfoDTO,
+    OutlineType,
+)
 from flaskr.service.learn.learn_funcs import get_outline_item_tree
 from flaskr.service.learn.live_follow_up_admission import (
     AdmissionRequest,
@@ -118,6 +123,7 @@ from flaskr.service.user.api import is_allowed_oauth_origin, load_user_aggregate
 from flaskr.util.datetime import to_utc_iso
 from flaskr.util.prompt_loader import load_prompt_template
 from flaskr.util.uuid import generate_id
+from markdownflow import InteractionParser
 from sqlalchemy import or_
 
 if TYPE_CHECKING:
@@ -274,6 +280,23 @@ def _load_anchor(
     if row is None or not str(row.progress_record_bid or "").strip():
         raise_param_error("anchor_element_bid")
     return row
+
+
+def _require_answer_input(anchor: LearnGeneratedElement) -> None:
+    # Learners can edit earlier answers in the active attempt through rewind.
+    # Check the persisted control, including mixed choice and text prompts.
+    if anchor.element_type != ElementType.INTERACTION.value or not anchor.is_final:
+        raise_param_error("anchor_element_bid")
+    control = InteractionParser().parse(anchor.content_text or "")
+    if (
+        "question" not in control
+        or control.get("variable") == CONTEXT_INTERACTION_LESSON_FEEDBACK_SCORE
+        or any(
+            option["value"].strip().startswith("_sys_")
+            for option in control.get("buttons", [])
+        )
+    ):
+        raise_param_error("anchor_element_bid")
 
 
 def _follow_up_info(
@@ -764,13 +787,16 @@ def register_live_follow_up_routes(
     @sensitive_body(max_bytes=MAX_PCM_BYTES + 64 * 1024)
     @with_shifu_context()
     def transcribe_follow_up(shifu_bid: str, outline_bid: str) -> Response:
-        """Authorize a draft against the same lesson and anchor as a Live session."""
+        """Authorize a follow-up or a lesson answer before charging for transcription."""
         user_bid = _request_user_bid()
         if not user_bid:
             raise_error("server.user.userNotLogin")
         if not is_follow_up_dictation_enabled():
             raise_param_error("dictation")
         _require_allowed_origin(app)
+        input_kind = request.form.get("input_kind", "follow_up")
+        if input_kind not in {"follow_up", "interaction"}:
+            raise_param_error("input_kind")
         preview = request.form.get("preview_mode", "false")
         element = request.form.get("anchor_element_bid", "").strip()
         if preview not in {"true", "false"} or not element or len(element) > 64:
@@ -801,16 +827,19 @@ def register_live_follow_up_routes(
         )
         if anchor.progress_record_bid != source.progress_record_bid:
             raise_param_error("anchor_element_bid")
-        info = _follow_up_info(
-            app,
-            shifu_bid=shifu_bid,
-            outline_bid=outline_bid,
-            progress_record_bid=anchor.progress_record_bid,
-            preview_mode=preview_mode,
-            source=source,
-        )
-        if info.ask_mode == ASK_MODE_DISABLE:
-            raise_param_error("follow_up")
+        if input_kind == "interaction":
+            _require_answer_input(anchor)
+        else:
+            info = _follow_up_info(
+                app,
+                shifu_bid=shifu_bid,
+                outline_bid=outline_bid,
+                progress_record_bid=anchor.progress_record_bid,
+                preview_mode=preview_mode,
+                source=source,
+            )
+            if info.ask_mode == ASK_MODE_DISABLE:
+                raise_param_error("follow_up")
         text = transcribe_recording(app, user_bid, files[0])
         return make_common_response({"text": text})
 

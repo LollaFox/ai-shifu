@@ -1,4 +1,4 @@
-"""Bound and transcribe one follow-up recording without storing learner audio."""
+"""Bound and transcribe one learner recording without storing learner audio."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 import litellm
 from flaskr.api.llm import get_litellm_params_and_model
 from flaskr.common.cache_provider import CacheUnavailableError, cache, redis_cache
-from flaskr.common.config import get_redis_key_prefix
+from flaskr.common.config import FOLLOW_UP_DICTATION_MODEL_ID, get_redis_key_prefix
 from flaskr.dao import get_redis_client
 from flaskr.service.common.models import raise_error, raise_param_error
 from redis.exceptions import RedisError
@@ -27,7 +27,7 @@ _SITE_HOURLY_LIMIT = 600
 
 
 def _reserve_recording(app: Flask, user_bid: str) -> None:
-    """Limit paid attempts, including those discarded before submitting a question."""
+    """Limit paid attempts, including those discarded before submission."""
     counter = redis_cache if get_redis_client() is not None else cache
     prefix = f"{get_redis_key_prefix(app)}dictation:{int(time.time()) // 3600}"
     try:
@@ -58,7 +58,7 @@ def transcribe_recording(app: Flask, user_bid: str, recording: FileStorage) -> s
         wav.setparams((1, 2, SAMPLE_RATE, 0, "NONE", "not compressed"))
         wav.writeframes(pcm)
 
-    params, model, provider = get_litellm_params_and_model("openai/gpt-transcribe")
+    params, model, provider = get_litellm_params_and_model(FOLLOW_UP_DICTATION_MODEL_ID)
     if provider != "openai" or params is None:
         raise_error("server.common.operationFailed")
     try:

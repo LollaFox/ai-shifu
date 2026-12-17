@@ -37,17 +37,18 @@ export function useFollowUpDictation({
   container,
   mode,
   target,
-  value,
+  value: controlledValue,
   onText,
 }: {
   enabled: boolean;
   container: RefObject<HTMLElement | null>;
-  mode: 'text' | 'live_voice' | 'disabled';
+  mode: 'text' | 'live_voice' | 'disabled' | 'read' | 'listen';
   target: DictationTarget;
-  value: string;
+  value?: string;
   onText: (text: string, send: boolean) => void;
 }) {
   const { t } = useTranslation();
+  const isAnswer = target.inputKind === 'interaction';
   const { trackEvent } = useTracking();
   const { requestExclusive, releaseExclusive } = useExclusiveAudio();
   const [phase, setPhase] = useState<Phase>('idle');
@@ -80,7 +81,7 @@ export function useFollowUpDictation({
     target.outlineBid,
     target.shifuBid,
     target.preview,
-    value,
+    controlledValue,
   ]);
 
   // Restore the selection without focusing the field or opening a mobile keyboard.
@@ -91,16 +92,17 @@ export function useFollowUpDictation({
     if (active || !selection.current) return;
     const range = selection.current;
     selection.current = null;
-    if (enabled && range.value === value) {
-      container.current
-        ?.querySelector('textarea')
-        ?.setSelectionRange(range.from, range.to);
+    const field = container.current?.querySelector('textarea');
+    if (enabled && field && field.value === range.value) {
+      field.setSelectionRange(range.from, range.to);
     }
-  }, [active, container, enabled, value]);
+  }, [active, container, enabled, controlledValue]);
 
   const start = async () => {
     if (!enabled || current.current || document.hidden) return;
     const field = container.current?.querySelector('textarea');
+    // MarkdownFlow owns the answer value. Snapshot it at the mic gesture.
+    const value = controlledValue ?? field?.value ?? '';
     const from = field?.selectionStart ?? value.length;
     const to = field?.selectionEnd ?? from;
     selection.current = { value, from, to };
@@ -119,9 +121,13 @@ export function useFollowUpDictation({
       if (target.preview) return;
       try {
         void trackEvent(
-          outcome
-            ? 'learner_follow_up_dictation_result'
-            : 'learner_follow_up_dictation_attempt',
+          isAnswer
+            ? outcome
+              ? 'learner_answer_dictation_result'
+              : 'learner_answer_dictation_attempt'
+            : outcome
+              ? 'learner_follow_up_dictation_result'
+              : 'learner_follow_up_dictation_attempt',
           outcome ? { mode, action, outcome } : { mode },
         )?.catch(() => {});
       } catch {}
@@ -152,12 +158,20 @@ export function useFollowUpDictation({
                   'code' in error &&
                   error.code === DICTATION_RATE_LIMITED
                 ? t('server.learn.dictationRateLimited')
-                : t('module.chat.dictationFailed'),
+                : isAnswer
+                  ? t('module.chat.dictationAnswerFailed')
+                  : t('module.chat.dictationFailed'),
         });
       }
     };
     const stale = () => {
-      if (identity !== tokenTool.get().token) end('cancelled');
+      if (
+        identity !== tokenTool.get().token ||
+        (isAnswer &&
+          (!field?.isConnected || field.disabled || field.value !== value))
+      ) {
+        end('cancelled');
+      }
       return signal.aborted;
     };
     const finish = async (intent: Action) => {
@@ -241,6 +255,7 @@ export function useFollowUpDictation({
   };
 
   return {
+    isAnswer,
     phase,
     levels,
     start,

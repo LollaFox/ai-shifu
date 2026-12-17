@@ -13,6 +13,15 @@ conversation with the teacher. The learner can choose either action from an
 empty follow-up input when the lesson offers Voice Chat. Only one action can
 own the microphone at a time.
 
+## Lesson answers
+
+Learners can dictate into an editable text answer such as a nickname. The
+answer keeps its authored width. Its text, images, chosen options and variable
+binding stay with the normal lesson interaction. Stop inserts editable text.
+Send submits the completed answer through the same control used for typing.
+Cancel preserves the draft and attachments. These inputs never offer Voice Chat.
+Choice-only, system, feedback, print and read-only controls are excluded.
+
 ## What the learner sees
 
 | State | Input area | Microphone position | Rightmost action |
@@ -23,11 +32,13 @@ own the microphone at a time.
 | Transcribing | Show progress and keep X available to discard | Hide Stop | Disable Send |
 | Voice Chat | Existing conversation controls | Filled mic mutes the learner. Crossed mic unmutes | X ends the conversation |
 
-Text and Live lessons use the same rounded 34px single-line frame. The frame
-keeps its current size through microphone setup, recording and transcription,
-including when a draft wraps or contains images. The discard button takes
-the upload position, Stop takes the microphone position and Send stays on
-the right in left-to-right layouts.
+Text and Live follow-ups start at 34px high for one line of text, including
+the 1px border on each side of the 32px row. The frame grows as the learner
+types more lines or adds images. Starting dictation preserves the current
+height and width through microphone setup, recording and transcription.
+When the transcript arrives, the draft can grow to fit the new text.
+The discard button takes the upload position, Stop takes the microphone
+position and Send stays on the right in left-to-right layouts.
 
 The waveform responds only to the learner's microphone. A pause leaves the
 recording open. The outlined X on the left discards the recording and restores
@@ -61,6 +72,11 @@ focus to the discard button during transcription.
   can submit the previous text. Keep the existing typed submission rules,
   including the Live length limit and [keyboard shortcuts](learner-follow-up-input-shortcuts.md).
   The lesson's existing answer mode still applies.
+- MarkdownFlow owns the lesson answer. Mount the controls in its existing
+  input group and send the completed draft through its own input and submit
+  handlers. Verify the field and group selectors, variable binding, image
+  handling and the separate multiple-choice confirmation action when
+  upgrading the renderer. Discard a stale result if the prompt or draft changes.
 - Share the recording bar above the two input variants in `AskBlock`.
   Reuse the question controls in `LiveVoiceFollowUpInput` and the explicit
   permission and cancellation logic in `LiveVoiceFollowUpAudio.requestMicrophone`.
@@ -75,16 +91,21 @@ focus to the discard button during transcription.
 
 ## Transcription and deployment
 
-Set `FOLLOW_UP_DICTATION_ENABLED=true` and supply `OPENAI_API_KEY` on
-the API server to enable dictation. The default is off. The browser receives
-only the capability flag. Voice Chat settings are independent.
+Set `FOLLOW_UP_DICTATION_ENABLED=true`, `FOLLOW_UP_DICTATION_MODEL=openai/gpt-transcribe`
+and `OPENAI_API_KEY` on the API server to enable dictation. A missing key,
+an absent or unsupported model or a disabled switch hides the outline mic and
+blocks uploads. The browser receives only the capability flag. The filled
+Voice Chat microphone and its mute behavior are independent.
 
 The browser sends one completed recording to
 `POST /api/learn/shifu/<shifu_bid>/follow-up/<outline_bid>/transcription`.
 The [route](../../src/api/flaskr/service/learn/live_follow_up_routes.py)
 checks the authenticated learner, origin, lesson access, preview permission,
-current progress, anchor and follow-up setting. It marks the body sensitive
-and returns an uncached transcript. Only a submitted question enters history.
+current progress and anchor. The default request requires enabled follow-ups.
+For `input_kind=interaction` the anchor must identify a learner text prompt in
+that progress record. An answer does not require follow-up access. Both paths
+share the same limits. The route marks the body sensitive and returns an
+uncached transcript. Only a submitted question or answer enters history.
 
 The [transcription service](../../src/api/flaskr/service/learn/follow_up_dictation.py)
 accepts 0.25 to 120 seconds of mono PCM16 at 16 kHz. It builds the WAV header
@@ -124,6 +145,17 @@ and a muted or active call. Exercise desktop and mobile layouts in reading and
 listening modes. Check that typing remains usable without microphone access.
 
 ## Product analytics
+
+Product analysts compare successful answer dictation in reading and listening
+modes to decide which surface needs input improvements. Emit
+`learner_answer_dictation_attempt` once when a learner or guest activates the
+answer mic, before requesting permission. Emit `learner_answer_dictation_result`
+once on transcript delivery, cancellation or failure. Both carry only `mode`
+(`read` or `listen`). Results add `action` and `outcome` with the values below.
+Exclude previews, disabled or hidden controls, duplicate clicks and Voice Chat.
+Keep these events separate from follow-up metrics. No migration or backfill.
+No draft, transcript, attachment, variable or learner identifier is collected.
+Tracking failures never change the input or submission.
 
 Product analysts compare usable transcripts per accepted attempt between
 ordinary and Live-enabled inputs to decide where recording needs improvement.

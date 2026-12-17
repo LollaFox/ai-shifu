@@ -1,3 +1,16 @@
+import type { LiveVoiceFollowUpController } from '@/components/live-follow-up/use-live-voice-follow-up';
+
+// A typed exchange can keep Live open with the learner's microphone off.
+export function liveVoiceBlocksDictation(live?: LiveVoiceFollowUpController) {
+  return (
+    !!live &&
+    (live.microphonePending ||
+      live.microphoneMode !== 'off' ||
+      live.textPending ||
+      (live.open && live.state !== 'ended' && live.state !== 'listening'))
+  );
+}
+
 export const resolveLiveVoiceFollowUpAvailability = ({
   followUpMode,
   isClassroomMode,

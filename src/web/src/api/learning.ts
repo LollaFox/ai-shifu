@@ -12,6 +12,7 @@ export type DictationTarget = {
   outlineBid: string;
   elementBid: string;
   preview: boolean;
+  inputKind?: 'interaction';
 };
 
 export const transcribeFollowUp = (
@@ -21,6 +22,7 @@ export const transcribeFollowUp = (
 ): Promise<{ text: string }> => {
   const body = new FormData();
   body.append('anchor_element_bid', target.elementBid);
+  if (target.inputKind) body.append('input_kind', target.inputKind);
   body.append('preview_mode', String(target.preview));
   body.append('file', pcm, 'question.pcm');
   return request.post(

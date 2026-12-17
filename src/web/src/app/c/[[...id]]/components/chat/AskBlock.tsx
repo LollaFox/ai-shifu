@@ -49,6 +49,7 @@ import {
   DictateButton,
   DictationFrame,
 } from '@/components/follow-up-dictation/DictationBar';
+import { liveVoiceBlocksDictation } from './live-voice-follow-up-mode';
 import { useFollowUpDictation } from '@/components/follow-up-dictation/use-follow-up-dictation';
 import { useLiveReadinessAnalytics } from '@/components/live-follow-up/use-live-readiness-analytics';
 import {
@@ -907,13 +908,7 @@ export default function AskBlock({
     followUpMode !== 'disabled' &&
     (!isLive ||
       (!!liveVoice &&
-        !liveVoice.microphonePending &&
-        liveVoice.microphoneMode === 'off' &&
-        // A typed exchange can leave Live open. Wait for the teacher to
-        // finish before taking audio ownership for another written question.
-        (!liveVoice.open ||
-          liveVoice.state === 'ended' ||
-          liveVoice.state === 'listening') &&
+        !liveVoiceBlocksDictation(liveVoice) &&
         (liveVoice.readiness === 'ready' ||
           (liveVoice.anchorElementBid === element_bid &&
             liveVoice.state !== 'ended'))));
