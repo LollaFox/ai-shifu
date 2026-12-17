@@ -321,6 +321,19 @@ def test_live_transcripts_replay_together_but_context_stays_with_provider(
                 *expected,
             ]
 
+        for sidecar in LearnGeneratedElement.query.filter_by(
+            run_session_bid=context.session_bid
+        ).all():
+            assert (
+                load_follow_up_history(
+                    progress_record_bid=context.progress_record_bid,
+                    anchor_element_bid=sidecar.element_bid,
+                    max_history_messages=20,
+                    live_provider="openai",
+                )
+                == []
+            )
+
         # Falling back to all blocks for a missing passage would bypass isolation.
         assert (
             load_follow_up_history(

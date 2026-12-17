@@ -10,7 +10,10 @@ from flaskr.api.langfuse import (
     get_langfuse_client,
 )
 
-from .live_follow_up_config import GEMINI_LIVE_MODEL_ID, live_provider
+from .live_follow_up_config import (
+    GEMINI_LIVE_MODEL_ID,
+    live_usage_provider,
+)
 
 if TYPE_CHECKING:
     from flask import Flask
@@ -48,7 +51,7 @@ class LiveFollowUpTrace:
         """Start a trace containing stable identifiers only."""
         self._app = app
         self._model = model
-        self._provider = "openai" if live_provider(model) == "openai" else "gemini"
+        self._provider = live_usage_provider(model)
         self._closed = False
         self._trace, self._root = create_trace_with_root_span(
             client=get_langfuse_client(),

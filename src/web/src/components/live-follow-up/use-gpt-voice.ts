@@ -31,7 +31,11 @@ type EndReason = analytics.LiveVoiceFollowUpEndReason;
 function failureCode(error: unknown): ErrorCode {
   if (error instanceof LiveFollowUpControlError) {
     if (error.reason === 'capacity_exceeded') return 'capacity_exceeded';
-    return 'session_create_failed';
+    if (error.reason === 'pending' || error.reason === 'response_lost')
+      return 'network_error';
+    return error.reason === 'admission_unavailable'
+      ? 'server_error'
+      : 'session_create_failed';
   }
   if (error instanceof DOMException) {
     if (error.name === 'NotAllowedError') return 'microphone_denied';
@@ -47,6 +51,8 @@ type Attempt = {
   ownership?: LiveFollowUpOwnership;
   writer?: LiveFollowUpTurnWriter;
   readyAt?: number;
+  reason?: 'user_start' | 'takeover';
+  publishFinished: () => void;
   deadline: number;
   timer?: ReturnType<typeof setTimeout>;
   paused: boolean;
@@ -61,23 +67,44 @@ type Attempt = {
     Pick<StartTarget, 'surface'>;
 };
 
+function reportAttempt(a: Attempt, reason: 'user_start' | 'takeover') {
+  if (a.reason) return;
+  a.reason = reason;
+  a.track(
+    analytics.LIVE_VOICE_FOLLOW_UP_ATTEMPT_EVENT,
+    analytics.buildLiveVoiceFollowUpAttemptAnalytics(a.base, reason),
+  );
+}
+
 const result = (
   attempt: Attempt,
   outcome: analytics.LiveVoiceFollowUpOutcome,
   errorCode: ErrorCode,
 ) => {
-  const fields = { ...attempt.base, outcome, errorCode };
+  reportAttempt(attempt, 'user_start');
   attempt.track(
     analytics.LIVE_VOICE_FOLLOW_UP_RESULT_EVENT,
     analytics.buildLiveVoiceFollowUpResultAnalytics({
-      ...fields,
-      connectionReason: 'user_start',
+      ...attempt.base,
+      outcome,
+      errorCode,
+      connectionReason: attempt.reason!,
     }),
   );
+  microphoneResult(attempt, outcome, errorCode);
+};
+
+const microphoneResult = (
+  attempt: Attempt,
+  outcome: analytics.LiveVoiceFollowUpOutcome,
+  errorCode: ErrorCode,
+) => {
   attempt.track(
     analytics.LIVE_VOICE_FOLLOW_UP_MICROPHONE_RESULT_EVENT,
     analytics.buildLiveVoiceFollowUpMicrophoneAnalytics({
-      ...fields,
+      ...attempt.base,
+      outcome,
+      errorCode,
       enabled: true,
     }),
   );
@@ -98,6 +125,7 @@ export function useGptVoice(
   const { requestExclusive, releaseExclusive } = useExclusiveAudio();
   const [view, setView] = useState<LiveVoiceFollowUpViewState>(initialState);
   const live = useRef<Attempt | null>(null);
+  const closing = useRef(new Map<LiveFollowUpTurnWriter, string>());
   const drainPrevious = useRef<(() => Promise<void>) | null>(null);
   const admission = useRef(new LiveFollowUpSessionAdmission());
   const { prepare, readiness } = useLiveFollowUpReadiness(
@@ -114,6 +142,7 @@ export function useGptVoice(
       clearTimeout(a.timer);
       a.ownership?.stop();
       a.peer?.close();
+      if (a.sessionBid) a.publishFinished();
       releaseExclusive();
       const expired = performance.now() >= a.deadline;
       if (expired) {
@@ -122,7 +151,9 @@ export function useGptVoice(
       }
       if (a.readyAt === undefined)
         result(a, error ? 'failed' : 'cancelled', error ?? 'none');
-      else
+      else {
+        if (a.pending)
+          microphoneResult(a, error ? 'failed' : 'cancelled', error ?? 'none');
         a.track(
           analytics.LIVE_VOICE_FOLLOW_UP_SESSION_END_EVENT,
           analytics.buildLiveVoiceFollowUpSessionEndAnalytics({
@@ -132,6 +163,7 @@ export function useGptVoice(
             endReason: reason,
           }),
         );
+      }
       if (a.writer) {
         const end =
           reason === 'user_end' || reason === 'user_close'
@@ -141,6 +173,12 @@ export function useGptVoice(
           ? a.writer.handOffForUnload([], end)
           : a.writer.finish(end);
         const writer = a.writer;
+        if (!unload) {
+          const pending = closing.current;
+          pending.set(writer, end);
+          const done = () => pending.delete(writer);
+          void save.then(done, done);
+        }
         const drain = () => writer.retryFinish(end);
         drainPrevious.current = drain;
         void save.catch(() => {
@@ -218,6 +256,7 @@ export function useGptVoice(
           previous.paused = false;
           previous.pending = false;
           previous.peer!.activate();
+          microphoneResult(previous, 'success', 'none');
           setView(v => ({
             ...v,
             paused: false,
@@ -281,6 +320,7 @@ export function useGptVoice(
       const a: Attempt = {
         target,
         transcript,
+        publishFinished: () => options.onSessionFinished?.(identity()),
         base: { shifuBid, outlineBid, learningMode, surface: target.surface },
         deadline: Infinity,
         paused: false,
@@ -325,10 +365,6 @@ export function useGptVoice(
         anchorElementBid,
         microphonePending: true,
       });
-      a.track(
-        analytics.LIVE_VOICE_FOLLOW_UP_ATTEMPT_EVENT,
-        analytics.buildLiveVoiceFollowUpAttemptAnalytics(a.base, 'user_start'),
-      );
       requestExclusive(() => pause('audio_replaced'));
       try {
         const peer = new GptPeer(transcript, connected, failure);
@@ -352,6 +388,7 @@ export function useGptVoice(
             webrtc_offer: offer,
           },
           current,
+          reason => reportAttempt(a, reason),
         );
         if (!current()) {
           await endLiveFollowUpSession(session.session_bid, 'ended_by_user');
@@ -383,14 +420,19 @@ export function useGptVoice(
             if (live.current === a) finish('timeout', 'session_expired');
           }, remaining);
         }
+        let validated = false;
         a.ownership = new LiveFollowUpOwnership(
           a.sessionBid,
           session.admission_revision,
-          () => {},
+          () => {
+            validated = true;
+          },
           failure,
         );
         await a.ownership.start(session.previous_admission_revision);
         if (!current()) return;
+        if (!validated) return failure();
+        if (performance.now() >= a.deadline) return finish('timeout');
         await peer.answer(session.webrtc_answer);
       } catch (error) {
         failure(error);
@@ -418,7 +460,11 @@ export function useGptVoice(
       else if (live.current && performance.now() >= live.current.deadline)
         finish('timeout');
     };
-    const leave = () => finish('lesson_changed', undefined, true);
+    const leave = () => {
+      for (const [writer, reason] of closing.current)
+        void writer.handOffForUnload([], reason).catch(() => {});
+      finish('lesson_changed', undefined, true);
+    };
     document.addEventListener('visibilitychange', hide);
     window.addEventListener('pagehide', leave);
     return () => {

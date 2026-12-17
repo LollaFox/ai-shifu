@@ -20,6 +20,8 @@ Give learners the same Start, microphone mute and End controls with either Live 
 - [x] 2026-12-17 02:35 UTC — Verified settings, provider-scoped context, account ownership and real voice controls in Chromium. Repeated interruption checks against a loopback peer.
 - [x] 2026-12-17 02:36 UTC — Reviewed the prototype acceptance scope. Production rollout and paid acceptance remain excluded under [#34](https://github.com/LollaFox/ai-shifu/issues/34).
 
+- [x] 2026-12-17 02:50 UTC — Addressed the code review of `ded73b121`. Rechecked playback intervals, manual restart, admission ownership, recovery of outstanding writes and analytics with simulated peers.
+
 ## Surprises & Discoveries
 
 The UI base starts connecting before [microphone permission resolves](https://github.com/LollaFox/ai-shifu/blob/83834591c/src/web/src/components/live-follow-up/use-live-voice-follow-up.ts#L2101-L2126). A denied mic leaves a connection usable for keyboard input while the [End button requires an attached microphone](https://github.com/LollaFox/ai-shifu/blob/83834591c/src/web/src/components/live-follow-up/LiveVoiceFollowUpControls.tsx#L89-L112). Copying that sequence to voice-only GPT could leave a paid session running without a visible End action.
@@ -83,7 +85,17 @@ fragments remain revisable across two exchanges. A late caption beyond that
 window cannot rewrite a committed exchange. A quiet first microphone frame
 initially consumed some speech onsets. Using separate onset and release
 thresholds fixed this in repeated synthetic browser checks. No silence timer
-decides turn boundaries. Server admission time limits still apply.
+decides turn boundaries. The transcript matches caption intervals to measured
+audio. An interruption within a single caption keeps an estimated prefix
+ending at a word boundary. A brief gap in the discarded answer cannot
+restore playback while the interrupting learner is still talking.
+
+The first ownership validation must succeed before the browser applies a
+GPT answer. A lost response allows a metadata lookup to retire the matching
+issued session only. The credential reservation remains. The browser uses
+the beginning of the admission request as the conservative bound for the
+server's remaining lifetime, so a delayed response can shorten a call by
+up to the request duration. Neither pause nor microphone mute extends it.
 
 The focused server, Redis, settings and browser checks used synthetic providers.
 No paid connection, deployment or typed-question acceptance was performed.

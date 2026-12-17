@@ -86,6 +86,11 @@ def live_provider(model: object) -> Literal["openai", "google"] | None:
     return None
 
 
+def live_usage_provider(model: object) -> Literal["openai", "gemini"]:
+    """Keep legacy usage and diagnostic provider labels aligned."""
+    return "openai" if live_provider(model) == "openai" else "gemini"
+
+
 def is_gemini_live_enabled() -> bool:
     """Return whether the global Gemini Live kill switch is enabled."""
     return _config_bool(get_config("GEMINI_LIVE_ENABLED", default=False))

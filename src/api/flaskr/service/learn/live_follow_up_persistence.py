@@ -34,7 +34,11 @@ from flaskr.service.shifu.consts import (
 )
 from sqlalchemy import func, text
 
-from .live_follow_up_config import GEMINI_LIVE_MODEL_ID, live_provider
+from .live_follow_up_config import (
+    GEMINI_LIVE_MODEL_ID,
+    live_provider,
+    live_usage_provider,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -502,7 +506,7 @@ def _persist_usage(
     if existing is not None:
         return usage_bid
 
-    provider = "openai" if live_provider(context.model) == "openai" else "gemini"
+    provider = live_usage_provider(context.model)
     usage = _safe_usage_metadata(turn.usage_metadata) if provider == "gemini" else {}
     prompt_tokens = _usage_int(usage, "promptTokenCount", "prompt_token_count")
     output_tokens = _usage_int(

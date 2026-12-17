@@ -18,7 +18,8 @@ export class GptTranscript {
   private fragments: Caption[] = [];
   private index = 1;
   private floor = -1;
-  private lastPlayed = -1;
+  private playback: Array<{ from: number; to: number }> = [];
+  private playing = false;
   private cuts: number[] = [];
   private previous = '';
   private hadExchange = false;
@@ -32,15 +33,7 @@ export class GptTranscript {
     return this.hadExchange;
   }
 
-  interrupts(event: Fragment) {
-    // An earlier input caption can arrive after a later response has begun.
-    return (
-      this.fragments.some(f => f.heard && f.start_ms < event.start_ms) &&
-      !this.fragments.some(f => !isInput(f) && f.start_ms >= event.end_ms)
-    );
-  }
-
-  caption(event: Fragment, playing: boolean) {
+  caption(event: Fragment) {
     if (
       !event ||
       (!isInput(event) && event.type !== 'session.output_transcript.delta') ||
@@ -67,10 +60,7 @@ export class GptTranscript {
           : cut,
       );
     }
-    const heard =
-      !isInput(event) &&
-      event.start_ms <= this.lastPlayed &&
-      (playing || event.end_ms <= this.lastPlayed);
+    const heard = !isInput(event) && this.playedThrough(event) >= event.end_ms;
     this.fragments.push({ ...event, heard });
     this.fragments.sort(
       (a, b) =>
@@ -79,11 +69,37 @@ export class GptTranscript {
     this.render();
   }
 
-  played(until: number) {
-    this.lastPlayed = until;
+  // Match each caption to its own interval. A later answer cannot supply
+  // evidence of playback for a caption in an earlier silent gap.
+  private playedThrough(f: Fragment, limit = f.end_ms) {
+    for (let i = this.playback.length - 1; i >= 0; i--) {
+      const span = this.playback[i];
+      if (span.to < f.start_ms) break;
+      if (span.from <= limit) return span.to;
+    }
+    return -1;
+  }
+
+  sample(now: number, audible: boolean, windowMs: number) {
+    if (!audible) {
+      this.playing = false;
+      return;
+    }
+    if (!this.playing) {
+      this.playback.push({
+        from: Math.max(now - windowMs, this.floor + 1),
+        to: now,
+      });
+      this.playing = true;
+    } else this.playback[this.playback.length - 1].to = now;
     let changed = false;
     for (const f of this.fragments) {
-      if (!isInput(f) && !f.heard && f.start_ms <= until) {
+      if (
+        !isInput(f) &&
+        !f.heard &&
+        f.end_ms <= now &&
+        this.playedThrough(f) >= f.end_ms
+      ) {
         f.heard = true;
         changed = true;
       }
@@ -92,12 +108,33 @@ export class GptTranscript {
   }
 
   interrupt(at: number) {
+    this.playing = false;
     this.cuts.push(at);
-    this.fragments = this.fragments.filter(f => isInput(f) || f.heard);
     this.render();
   }
 
-  private turns() {
+  // The API timestamps a whole delta, not individual words. At a cut use
+  // only complete words in its estimated played prefix. Never promote the
+  // entire caption just because the first sample was audible.
+  private heardText(f: Caption, ending: boolean) {
+    const cut = this.cuts.find(c => c > f.start_ms && c < f.end_ms);
+    if (f.heard && cut === undefined) return f.delta;
+    if (cut === undefined && !ending) return '';
+    const through = Math.min(cut ?? Infinity, this.playedThrough(f, cut));
+    if (through <= f.start_ms) return '';
+    const fraction = (through - f.start_ms) / (f.end_ms - f.start_ms);
+    const end = Math.floor(fraction * f.delta.length);
+    // Word boundaries must work even in languages without word spacing.
+    if (typeof Intl.Segmenter === 'function') {
+      const words = new Intl.Segmenter(undefined, {
+        granularity: 'word',
+      }).segment(f.delta);
+      return f.delta.slice(0, words.containing(end)?.index ?? end).trimEnd();
+    }
+    return f.delta.slice(0, end).replace(/\S*$/, '').trimEnd();
+  }
+
+  private turns(ending = false) {
     const turns: Array<LiveTurnCommit & { start: number }> = [];
     let turn: (typeof turns)[number] | undefined;
     for (const f of this.fragments) {
@@ -122,13 +159,12 @@ export class GptTranscript {
       }
       if (!turn) continue;
       if (input) turn.userTranscript += f.delta;
-      else if (
-        f.heard &&
-        !this.cuts.some(c => turn!.start < c && c <= f.start_ms)
-      ) {
+      else if (!this.cuts.some(c => turn!.start < c && c <= f.start_ms)) {
+        const text = this.heardText(f, ending);
+        if (!text) continue;
         if (!turn.playedAnswerTranscript)
           turn.latencyMs = Math.max(0, Math.round(f.start_ms - turn.start));
-        turn.playedAnswerTranscript += f.delta;
+        turn.playedAnswerTranscript += text;
         turn.fullAnswerTranscript = turn.playedAnswerTranscript;
       }
     }
@@ -149,6 +185,8 @@ export class GptTranscript {
       this.commit(turn);
       this.floor = turns[0].start - 1;
       this.fragments = this.fragments.filter(f => f.start_ms > this.floor);
+      this.playback = this.playback.filter(span => span.to > this.floor);
+      if (!this.playback.length) this.playing = false;
       this.cuts = this.cuts.filter(c => c > this.floor);
     }
     const snapshot = JSON.stringify(turns);
@@ -165,7 +203,7 @@ export class GptTranscript {
   }
 
   flush(cutoff: number) {
-    this.turns().forEach(turn => this.commit(turn));
+    this.turns(true).forEach(turn => this.commit(turn));
     this.floor = this.fragments.reduce(
       (limit, f) => Math.max(limit, f.end_ms),
       cutoff,
@@ -173,6 +211,7 @@ export class GptTranscript {
     this.fragments = [];
     this.cuts = [];
     this.previous = '';
-    this.lastPlayed = -1;
+    this.playback = [];
+    this.playing = false;
   }
 }

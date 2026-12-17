@@ -365,6 +365,12 @@ def load_follow_up_history(
         if anchor_element is not None:
             if anchor_element.progress_record_bid != progress_record_bid:
                 return []
+            # A sidecar cannot be used as a passage to bypass provider filtering.
+            if live_provider and getattr(anchor_element, "element_type", "") in {
+                "ask",
+                "answer",
+            }:
+                return []
             follow_up_elements = list(
                 load_element_rows(
                     progress_record_bid,
