@@ -1830,7 +1830,9 @@ export const LessonConversation = ({
                         answerCourseId={shifuBid}
                         answerLessonId={
                           isCourseInteraction &&
-                          hasDictationAnchor(item) &&
+                          hasDictationAnchor(
+                            itemByGeneratedBid.get(item.element_bid),
+                          ) &&
                           !isOutputInProgress &&
                           !liveVoiceBlocksDictation(liveVoiceFollowUp)
                             ? resolvedLessonId

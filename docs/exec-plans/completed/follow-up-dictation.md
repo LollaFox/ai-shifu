@@ -27,6 +27,12 @@ for serialization.
 
 ## Decision Log
 
+Determine dictation eligibility from the active attempt's saved elements
+when restoring a lesson. Use the history reader's existing rows and progress
+ranking. Keep authorization in the transcription route and preserve typed
+input on display-only and earlier feedback. Regression coverage includes
+mixed attempts, event sequence gaps and switching from listening to reading.
+
 Use the existing PCM16 worklet with explicit final-frame delivery. Wrap
 validated samples in a WAV container on the server. A two-minute cap bounds
 the upload and the provider cost. At the limit, return to editing.

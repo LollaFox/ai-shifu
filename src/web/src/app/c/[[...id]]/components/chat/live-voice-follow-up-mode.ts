@@ -1,10 +1,13 @@
 import type { LiveVoiceFollowUpController } from '@/components/live-follow-up/use-live-voice-follow-up';
 import type { ChatContentItem } from '@/types/chat-ui';
 
-// Saved history rows carry run_event_seq, including zero. Legacy elements
-// rebuilt for display have a generated ID that the transcription API rejects.
 export function hasDictationAnchor(item: ChatContentItem | undefined) {
-  return !!item && (!item.isHistory || item.run_event_seq != null);
+  if (!item) return false;
+  // Older servers omit the flag. Their saved elements have an event sequence
+  // (including zero), while IDs rebuilt for display have none.
+  return (
+    item.is_dictation_anchor ?? (!item.isHistory || item.run_event_seq != null)
+  );
 }
 
 // A typed exchange can keep Live open with the learner's microphone off.

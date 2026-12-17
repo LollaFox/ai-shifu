@@ -151,6 +151,7 @@ export interface StudyRecordItem {
   element_bid: string;
   element_index?: number;
   run_event_seq?: number;
+  is_dictation_anchor?: boolean;
   sequence_number?: number;
   target_element_bid?: string;
   change_type?: string;

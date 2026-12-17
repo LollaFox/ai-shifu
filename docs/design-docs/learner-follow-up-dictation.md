@@ -22,11 +22,17 @@ Send submits the completed answer through the same control used for typing.
 Cancel preserves the draft and attachments. These inputs never offer Voice Chat.
 Choice-only, system, feedback, print and read-only controls are excluded.
 
-Restored answers and follow-ups can use dictation when their lesson element
-was saved. Older history can contain display-only elements with generated IDs.
-These omit `run_event_seq`, while saved elements include it even when it is
-zero. The composer keeps typing available and hides the dictation microphone
-for display-only elements. The server still verifies every anchor.
+Restored answers and follow-ups can use dictation on saved elements from the
+active lesson attempt. History may also show earlier attempts and display-only
+elements. Those keep typing available and hide the dictation microphone.
+The history reader sets `is_dictation_anchor` from the active attempt’s saved
+element IDs. Narrated feedback retains this flag when grouped under a question.
+Both read-mode controls use the original lesson item, so changing the display
+mode cannot turn a current answer into a historical one.
+
+For older responses without the flag, the composer uses the presence of
+`run_event_seq` on restored elements, including zero. The server rechecks
+the current attempt and anchor before accepting a recording.
 
 ## What the learner sees
 

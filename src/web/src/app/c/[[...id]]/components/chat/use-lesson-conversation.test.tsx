@@ -1487,11 +1487,13 @@ describe('useLessonConversation stream cleanup', () => {
   });
 
   it.each([
-    [42, true],
-    [undefined, false],
+    [42, true, true],
+    [42, false, false],
+    [0, undefined, true],
+    [undefined, undefined, false],
   ] as const)(
-    'restores the dictation anchor on saved feedback (event %s)',
-    async (sequence, available) => {
+    'restores feedback dictation for event %s with anchor eligibility %s',
+    async (sequence, eligible, available) => {
       mockGetLessonStudyRecord.mockResolvedValueOnce({
         elements: [
           {
@@ -1503,6 +1505,7 @@ describe('useLessonConversation stream cleanup', () => {
             element_type: 'answer',
             element_bid: 'feedback',
             run_event_seq: sequence,
+            is_dictation_anchor: eligible,
             content: 'Review your answer.',
             payload: { anchor_element_bid: 'exercise' },
           },

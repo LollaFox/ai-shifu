@@ -1080,16 +1080,31 @@ describe('LessonConversation', () => {
       { ...answer, element_bid: 'legacy', isHistory: true },
       { ...answer, element_bid: 'saved', isHistory: true, run_event_seq: 0 },
       { ...answer, element_bid: 'current' },
+      {
+        ...answer,
+        element_bid: 'from-listen',
+        shouldRenderAsHistoryInReadMode: true,
+      },
+      {
+        ...answer,
+        element_bid: 'older',
+        isHistory: true,
+        run_event_seq: 17,
+        is_dictation_anchor: false,
+      },
     ]);
     const legacy = await screen.findByTestId('content-block-legacy');
     expect(legacy).toHaveTextContent('Your nickname');
     expect(legacy).not.toHaveAttribute('data-answer-lesson');
-    for (const id of ['saved', 'current']) {
+    for (const id of ['saved', 'current', 'from-listen']) {
       expect(screen.getByTestId(`content-block-${id}`)).toHaveAttribute(
         'data-answer-lesson',
         'lesson-1',
       );
     }
+    expect(screen.getByTestId('content-block-older')).not.toHaveAttribute(
+      'data-answer-lesson',
+    );
   });
 
   it('names the lesson ask button once', async () => {

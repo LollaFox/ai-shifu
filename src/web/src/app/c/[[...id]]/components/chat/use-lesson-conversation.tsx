@@ -1582,6 +1582,7 @@ function useLessonConversation({
             messageContent: item.content || '',
             messagePayload: item.payload,
             messageRunEventSeq: item.run_event_seq,
+            messageIsDictationAnchor: item.is_dictation_anchor,
             isHistory: true,
             insertionMode: 'anchor',
           });

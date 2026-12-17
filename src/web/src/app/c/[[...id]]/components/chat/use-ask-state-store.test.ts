@@ -32,6 +32,12 @@ describe('Live follow-up history lesson scope', () => {
     expect(
       useAskStateStore.getState().askListByAnchorElementBid.exercise[0],
     ).toMatchObject({ run_event_seq: 0 });
+    store.hydrateAskList('exercise', [
+      { ...feedback, run_event_seq: 0, is_dictation_anchor: false },
+    ]);
+    expect(
+      useAskStateStore.getState().askListByAnchorElementBid.exercise[0],
+    ).toMatchObject({ is_dictation_anchor: false });
   });
 
   it('ignores a delayed commit after the lesson scope changes', () => {
