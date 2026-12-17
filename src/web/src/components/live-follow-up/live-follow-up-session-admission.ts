@@ -293,13 +293,13 @@ export class LiveFollowUpSessionAdmission {
         this.lastRequest = previous;
         const serverTime = Date.parse(result.server_time ?? '');
         if (
-          !payload.webrtc_offer &&
           correction === 0 &&
           result.error_code === 'stale_request' &&
           Number.isFinite(serverTime)
         ) {
           this.clockOffsetMs = serverTime - Date.now();
-          continue;
+          // GPT applies the offset on the next manual Start with a new offer.
+          if (!payload.webrtc_offer) continue;
         }
         throw controlFailure(result);
       }

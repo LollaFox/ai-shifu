@@ -36,7 +36,11 @@ def _payload_from_stream_element(
 def _serialize_payload(payload: ElementPayloadDTO | None) -> str:
     if payload is None:
         return ""
-    return json.dumps(payload.__json__(), ensure_ascii=False)
+    data = payload.__json__()
+    if payload.interaction_mode == "live_voice":
+        # Preserve an unknown provider through a rewrite. Only legacy rows omit it.
+        data["live_provider"] = payload.live_provider
+    return json.dumps(data, ensure_ascii=False)
 
 
 def _deserialize_payload(raw_payload: str) -> ElementPayloadDTO:
@@ -95,7 +99,7 @@ def _deserialize_payload(raw_payload: str) -> ElementPayloadDTO:
         interaction_mode = None
     # Pre-attribution Live exchanges were exclusively Gemini. Unrecognized
     # explicit values stay unassigned so they cannot enter either context.
-    provider = payload_dict.get("live_provider") or "google"
+    provider = payload_dict.get("live_provider", "google")
     live_provider = (
         provider
         if interaction_mode == "live_voice" and provider in ("openai", "google")

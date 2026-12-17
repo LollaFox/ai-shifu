@@ -185,11 +185,19 @@ describe('Live follow-up controlled admission', () => {
   it('waits only for the original pending issuance and never follows a new owner', async () => {
     jest.useFakeTimers();
     try {
-      jest
-        .mocked(getLiveFollowUpOwner)
+      // The previous request reached the server but its reply was lost.
+      create.mockRejectedValueOnce(new Error('lost response'));
+      await expect(
+        admission.create('course-1', 'outline-1', target, current),
+      ).rejects.toThrow('lost response');
+      status.mockResolvedValueOnce(
+        statusResult({ operation_status: 'pending' }),
+      );
+      const owner = jest.mocked(getLiveFollowUpOwner);
+      owner
         .mockResolvedValueOnce({
           operation_status: 'pending',
-          admission_revision: 'old',
+          admission_revision: 'revision-1',
           rotation_enabled: true,
         })
         .mockResolvedValueOnce({
@@ -202,14 +210,25 @@ describe('Live follow-up controlled admission', () => {
         'outline-1',
         target,
         current,
+        undefined,
+        false,
       );
       const rejected = expect(pending).rejects.toHaveProperty(
         'reason',
         'ownership_conflict',
       );
-      await jest.advanceTimersByTimeAsync(500);
+      await jest.advanceTimersByTimeAsync(499);
+      expect(status).toHaveBeenCalledWith(
+        'course-1',
+        'outline-1',
+        create.mock.calls[0][2].request_bid,
+        target,
+      );
+      expect(owner).toHaveBeenCalledTimes(2);
+      await jest.advanceTimersByTimeAsync(1);
       await rejected;
-      expect(create).not.toHaveBeenCalled();
+      expect(owner).toHaveBeenCalledTimes(3);
+      expect(create).toHaveBeenCalledTimes(1);
     } finally {
       jest.useRealTimers();
     }
@@ -394,6 +413,50 @@ describe('Live follow-up controlled admission', () => {
     });
     await admission.create('course-1', 'outline-1', target, current);
     expect(status.mock.calls[1][2]).toBe(firstId);
+  });
+
+  it('applies clock correction to the next manual GPT start without replaying the offer', async () => {
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(1000);
+    const serverTime = '2026-09-05T00:00:00Z';
+    create.mockImplementationOnce(async (_course, _outline, payload) => ({
+      request_bid: payload.request_bid!,
+      operation_status: 'rejected',
+      error_code: 'stale_request',
+      rotation_enabled: false,
+      server_time: serverTime,
+    }));
+    const start = (offer: string) =>
+      admission.create(
+        'course',
+        'lesson',
+        { ...target, webrtc_offer: offer },
+        current,
+      );
+    await expect(start('initial')).rejects.toHaveProperty(
+      'reason',
+      'stale_request',
+    );
+    expect(create).toHaveBeenCalledTimes(1);
+
+    clock.mockReturnValue(3500);
+    create.mockResolvedValueOnce({
+      session_bid: 'second',
+      webrtc_answer: 'answer',
+      expires_at: '',
+      heartbeat_interval_ms: 3000,
+    });
+    await expect(start('fresh')).resolves.toHaveProperty(
+      'session_bid',
+      'second',
+    );
+    expect(
+      create.mock.calls.map(([, , payload]) => payload.webrtc_offer),
+    ).toEqual(['initial', 'fresh']);
+    const corrected = create.mock.calls[1][2].request_bid!;
+    expect(parseInt(corrected.replaceAll('-', '').slice(0, 12), 16)).toBe(
+      Date.parse(serverTime) + 2500,
+    );
+    expect(status).not.toHaveBeenCalled();
   });
 
   it('corrects clock only once after a confirmed pre-mint stale request', async () => {

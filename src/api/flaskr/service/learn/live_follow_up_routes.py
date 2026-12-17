@@ -48,6 +48,7 @@ from flaskr.service.learn.live_follow_up_capacity import (
     LiveFollowUpCapacityError,
 )
 from flaskr.service.learn.live_follow_up_config import (
+    LIVE_FOLLOW_UP_SESSION_SECONDS,
     is_gemini_live_rotation_enabled,
     is_live_follow_up_model,
     live_provider,
@@ -102,7 +103,6 @@ from sqlalchemy import or_
 if TYPE_CHECKING:
     from flaskr.service.learn.agent.lesson_source import ResolvedLessonSource
 
-LIVE_FOLLOW_UP_SESSION_SECONDS = 15 * 60
 _ALLOWED_LEARNING_MODES = frozenset({"read", "listen"})
 _ALLOWED_SURFACES = frozenset({"read_content", "listen_player", "teacher_preview"})
 _MAX_DIRECT_TRANSCRIPT_CHARS = 32_000
@@ -563,7 +563,7 @@ def _complete_session_admission(
         result,
         session_payload=serialize_live_follow_up_session(session),
     ):
-        raise LiveSetupError
+        raise LiveSetupError(undisclosed=True)
 
 
 def _failed_operation_response(
@@ -879,8 +879,10 @@ def register_live_follow_up_routes(
                         undisclosed=exc.undisclosed,
                     )
             app.logger.error(  # noqa: TRY400 - never log provider response details
-                "Live session provisioning failed session=%s",
+                "Live session provisioning failed session=%s status=%s error=%s",
                 session_bid,
+                exc.status_code,
+                exc.error_type,
             )
             if not legacy:
                 return _failed_operation_response(

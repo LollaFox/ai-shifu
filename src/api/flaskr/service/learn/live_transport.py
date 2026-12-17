@@ -23,7 +23,15 @@ class LiveConnection:
 class LiveSetupError(RuntimeError):
     """Provider setup failed. Preserve the reservation on ambiguous delivery."""
 
-    def __init__(self, *, undisclosed: bool = False) -> None:
-        """Record whether the provider definitely declined this start."""
+    def __init__(
+        self,
+        *,
+        undisclosed: bool = False,
+        status_code: int | None = None,
+        error_type: type[Exception] | None = None,
+    ) -> None:
+        """Retain only safe diagnostics and whether credential disclosure is ruled out."""
         super().__init__("live_setup_failed")
         self.undisclosed = undisclosed
+        self.status_code = status_code
+        self.error_type = error_type.__name__ if error_type else None

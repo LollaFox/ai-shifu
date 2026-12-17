@@ -81,17 +81,6 @@ class LiveFollowUpTrace:
         result: LiveTurnPersistenceResult,
     ) -> None:
         """Write final transcripts, counters, latency, and stable identifiers."""
-        usage = dict(turn.usage_metadata or {}) if self._provider == "gemini" else {}
-        input_tokens = _usage_count(usage, "promptTokenCount", "prompt_token_count")
-        output_tokens = _usage_count(
-            usage,
-            "responseTokenCount",
-            "response_token_count",
-            "candidatesTokenCount",
-        )
-        total_tokens = _usage_count(usage, "totalTokenCount", "total_token_count")
-        if not total_tokens:
-            total_tokens = input_tokens + output_tokens
         generation = self._root.generation(
             name=f"{self._provider}_live_follow_up_turn",
             model=self._model,
@@ -105,8 +94,24 @@ class LiveFollowUpTrace:
                 "usage_bid": result.usage_bid,
             },
         )
+        output = turn.played_answer_transcript or None
+        if self._provider != "gemini":
+            # GPT does not report usage for this exchange.
+            generation.end(output=output)
+            return
+        usage = dict(turn.usage_metadata or {})
+        input_tokens = _usage_count(usage, "promptTokenCount", "prompt_token_count")
+        output_tokens = _usage_count(
+            usage,
+            "responseTokenCount",
+            "response_token_count",
+            "candidatesTokenCount",
+        )
+        total_tokens = _usage_count(usage, "totalTokenCount", "total_token_count")
+        if not total_tokens:
+            total_tokens = input_tokens + output_tokens
         generation.end(
-            output=turn.played_answer_transcript or None,
+            output=output,
             usage={
                 "input": input_tokens,
                 "output": output_tokens,
