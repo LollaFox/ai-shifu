@@ -97,6 +97,14 @@ export function installVoicePeer() {
       events.close();
       peer.close();
     },
+    async packetsReceived() {
+      let packets = 0;
+      (await peer.getStats()).forEach(report => {
+        if (report.type === 'inbound-rtp' && report.kind === 'audio')
+          packets += report.packetsReceived;
+      });
+      return packets;
+    },
     observe() {
       input.getFloatTimeDomainData(samples);
       return {
@@ -126,6 +134,7 @@ declare global {
       talk(on: boolean): void;
       speak(level: number): void;
       disconnect(): void;
+      packetsReceived(): Promise<number>;
       observe(): {
         channel: string;
         state: RTCDataChannelState;

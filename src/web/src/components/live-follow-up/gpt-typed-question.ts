@@ -5,7 +5,9 @@ export async function buildGptUpdate(eventId: string, question: string) {
   // A BPE token contains at least one byte. Avoid loading the vocabulary
   // for short questions. Treat special-token strings as ordinary user text.
   if (new TextEncoder().encode(content).length > 500) {
-    const { countTokens } = await import('gpt-tokenizer/encoding/o200k_base');
+    // A lazy chunk can fail in transit. Retry only the load, before dispatch.
+    const loadEncoding = () => import('gpt-tokenizer/encoding/o200k_base');
+    const { countTokens } = await loadEncoding().catch(loadEncoding);
     if (countTokens(content, { disallowedSpecial: new Set() }) > 500)
       return null;
   }

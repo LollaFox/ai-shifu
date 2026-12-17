@@ -165,6 +165,165 @@ it('does not count unavailable samples as silence or unseen teacher captions as 
   });
 });
 
+it('shows a teacher fragment spanning a brief breath only after its second audible burst plays', () => {
+  const { replay, caption, sample, save } = conversation();
+  replay.typed('What should I check?', 0);
+  caption('output', 'First, check the list.', 210, 510, 200);
+  sample(200, 320, undefined, true);
+  sample(340, 390, undefined, false);
+  caption('output', ' Then count it.', 520, 620, 390);
+  sample(410, 490, undefined, true);
+  expect(replay.visibleMessages()).toEqual([
+    { role: 'user', text: 'What should I check?' },
+  ]);
+  sample(510, 510, undefined, true);
+  expect(replay.visibleMessages()).toEqual([
+    { role: 'user', text: 'What should I check?' },
+    { role: 'assistant', text: 'First, check the list.' },
+  ]);
+  sample(530, 650, undefined, true);
+  replay.flush();
+  expect(save.mock.lastCall?.[0].playedAnswerTranscript).toBe(
+    'First, check the list. Then count it.',
+  );
+});
+
+it.each([
+  { gap: 'silence', incoming: false },
+  { gap: 'suppression', incoming: true },
+  { gap: 'missing audio samples', incoming: undefined },
+  { gap: 'missing frames', incoming: undefined },
+])(
+  'skips unplayed caption text over $gap and publishes later heard words',
+  ({ gap, incoming }) => {
+    const { replay, caption, sample, save } = conversation();
+    replay.typed('How do I start?', 0);
+    // Align a provider clock that leads decoded playback by 90 ms.
+    caption('output', 'Start here.', 100, 190, 190);
+    sample(200, 320, undefined, true);
+    const interval = gap === 'silence' ? [250, 290] : [210, 420];
+    caption('output', ' Skip this text.', interval[0], interval[1], 330);
+    if (gap !== 'missing frames') sample(340, 440, undefined, incoming, false);
+    caption('output', ' Finish here.', 430, 530, 440);
+    sample(460, 650, undefined, true);
+    replay.flush();
+    expect(save.mock.lastCall?.[0].playedAnswerTranscript).toBe(
+      'Start here. Finish here.',
+    );
+  },
+);
+
+it('does not bridge a caption across an interrupted answer', () => {
+  const { replay, caption, sample, save } = conversation();
+  replay.typed('How do I start?', 0);
+  caption('output', 'Start here.', 200, 290, 190);
+  sample(200, 320, undefined, true);
+  caption('output', ' Skip this text.', 300, 510, 315);
+  replay.interrupt();
+  sample(340, 400, undefined, false);
+  replay.interruptedAudioDrained(400);
+  caption('output', 'Finish here.', 480, 570, 440);
+  sample(440, 650, undefined, true);
+  replay.flush();
+  expect(save.mock.lastCall?.[0]).toMatchObject({
+    playedAnswerTranscript: 'Start here. Finish here.',
+    interrupted: true,
+  });
+});
+
+it.each(['microphone', 'caption'])(
+  'starts a fresh exchange when the %s detects speech after unmuting from an audible explanation',
+  onset => {
+    const { replay, caption, sample, save, visible } = conversation();
+    sample(0, 280, true, false);
+    caption('input', 'What is a', 0, 240, 265);
+    replay.onMuteChanged(true, 300);
+    caption('input', ' loop?', 240, 280, 360);
+    caption(
+      'output',
+      'A loop repeats a group of instructions.',
+      400,
+      1180,
+      390,
+    );
+    sample(400, 1280, undefined, true);
+    caption('input', ' Muted caption.', 1000, 1140, 1290);
+    expect([...visible.values()][0]).toMatchObject({
+      text: 'What is a loop?',
+      final: false,
+    });
+    replay.onMuteChanged(false, 1300);
+    caption('input', ' Late muted caption.', 1140, 1260, 1305);
+    caption('input', ' Expired caption.', 275, 295, 1310);
+    if (onset === 'microphone') {
+      expect(replay.observeLearner(1320, true)).toBe(true);
+    }
+    // Some of the first word can be timestamped ahead of the local meter.
+    expect(caption('input', 'Can you show me?', 1240, 1340, 1490)).toBe(
+      onset === 'caption' ? 1240 : undefined,
+    );
+    caption('input', ' Stale muted caption.', 1270, 1290, 1500);
+    expect(
+      [...visible.values()].map(({ role, turnIndex, text }) => [
+        role,
+        turnIndex,
+        text,
+      ]),
+    ).toEqual([
+      ['user', 1, 'What is a loop?'],
+      ['assistant', 1, 'A loop repeats a group of instructions.'],
+      ['user', 2, 'Can you show me?'],
+    ]);
+    replay.flush();
+    expect(save.mock.calls.map(([commit]) => commit.userTranscript)).toEqual([
+      'What is a loop?',
+      'Can you show me?',
+    ]);
+  },
+);
+
+it.each([
+  { response: 'silence', incoming: false, audible: false, responseEnd: 1100 },
+  {
+    response: 'missing samples',
+    incoming: undefined,
+    audible: false,
+    responseEnd: 1100,
+  },
+  {
+    response: 'suppressed audio',
+    incoming: true,
+    audible: false,
+    responseEnd: 1100,
+  },
+  {
+    response: 'a short acknowledgment',
+    incoming: true,
+    audible: true,
+    responseEnd: 600,
+  },
+])(
+  'continues the same learner message after muting through $response',
+  ({ incoming, audible, responseEnd }) => {
+    const { replay, caption, sample, save } = conversation();
+    sample(0, 280, true, false);
+    caption('input', 'What if', 0, 280, 300);
+    replay.onMuteChanged(true, 320);
+    caption('output', 'Mm', 400, 450, 400);
+    caption('output', '-hmm.', 450, 540, 450);
+    sample(400, responseEnd, undefined, incoming, audible);
+    sample(responseEnd + 20, 1300, undefined, false);
+    replay.onMuteChanged(false, 1320);
+    expect(replay.observeLearner(1340, true)).toBe(false);
+    caption('input', ' the list is empty?', 1340, 1540, 1550);
+    replay.flush();
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save.mock.lastCall?.[0].userTranscript).toBe(
+      'What if the list is empty?',
+    );
+  },
+);
+
 it('keeps distinct repeats and ignores old event IDs even after progressively saving', () => {
   const { replay, caption, sample, save, visible } = conversation();
   replay.typed('Repeat please.', 0);

@@ -44,11 +44,11 @@ let speaker: AnalyserNode;
 GainNode.prototype.connect = new Proxy(GainNode.prototype.connect, {
   apply(connect, gain: GainNode, args) {
     const result = Reflect.apply(connect, gain, args);
-    if (
-      args[0] === gain.context.destination &&
-      (location.search === '?openai' || gain.gain.value > 0)
-    ) {
-      speaker = gain.context.createAnalyser();
+    if (args[0] === gain.context.destination) {
+      // Mirror the destination mix. Connecting a silent capture sink must
+      // not replace the meter for the speaker, which can itself start muted.
+      if (speaker?.context !== gain.context)
+        speaker = gain.context.createAnalyser();
       Reflect.apply(connect, gain, [speaker]);
     }
     return result;

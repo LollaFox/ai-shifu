@@ -50,24 +50,87 @@ it.each(['failed', 'closed'])(
   },
 );
 
-it('starts and submits typed questions with no microphone and correlates delivery by request', async () => {
-  const sent = jest.fn();
+type AudioTrack = {
+  kind: string;
+  readyState: string;
+  enabled: boolean;
+  level: number;
+};
+
+function createTransport() {
   const channel = {
-    close: jest.fn(),
-    send: sent,
+    close: jest.fn(() => {
+      channel.readyState = 'closed';
+      channel.onclose?.();
+    }),
+    send: jest.fn(),
     onmessage: undefined as ((message: { data: string }) => void) | undefined,
+    onclose: undefined as (() => void) | undefined,
     readyState: 'open',
   };
-  const replaceTrack = jest.fn();
+  const sender = {
+    track: undefined as AudioTrack | undefined,
+    replaceTrack: jest.fn(),
+  };
+  sender.replaceTrack.mockImplementation(async (track: AudioTrack) => {
+    sender.track = track;
+  });
   const rtc = {
-    addTransceiver: jest.fn(() => ({ sender: { replaceTrack } })),
+    addTransceiver: jest.fn((track: AudioTrack) => {
+      sender.track = track;
+      return { sender };
+    }),
     createDataChannel: () => channel,
     createOffer: async () => ({ type: 'offer', sdp: 'offer' }),
     setLocalDescription: jest.fn(),
     iceGatheringState: 'complete',
     localDescription: { sdp: 'offer' },
     close: jest.fn(),
+    ontrack: undefined as ((event: { track: AudioTrack }) => void) | undefined,
   };
+  const provider = (event: object) =>
+    channel.onmessage!({ data: JSON.stringify(event) });
+  return { rtc, channel, sender, provider };
+}
+
+function createSilentInput() {
+  const track = {
+    kind: 'audio',
+    readyState: 'live',
+    enabled: true,
+    level: 0,
+    stop: jest.fn(),
+  };
+  const destination = {
+    stream: { getAudioTracks: () => [track] },
+    channelCount: 2,
+  };
+  const source = {
+    offset: { value: 1 },
+    connect: jest.fn(),
+    start: jest.fn(),
+    stop: jest.fn(),
+    disconnect: jest.fn(),
+  };
+  return {
+    track,
+    source,
+    destination,
+    contextMethods: {
+      createConstantSource: jest.fn(() => source),
+      createMediaStreamDestination: jest.fn(() => destination),
+    },
+  };
+}
+
+it('starts and submits typed questions with no microphone and correlates delivery by request', async () => {
+  const {
+    channel: { send: sent },
+    rtc,
+    sender,
+    provider,
+  } = createTransport();
+  const silence = createSilentInput();
   Object.assign(window, {
     RTCPeerConnection: jest.fn(() => rtc),
     AudioContext: jest.fn(() => ({
@@ -75,6 +138,7 @@ it('starts and submits typed questions with no microphone and correlates deliver
       createGain: () => ({ gain: { value: 1 }, connect: jest.fn() }),
       resume: async () => {},
       close: async () => {},
+      ...silence.contextMethods,
     })),
   });
   const show = jest.fn();
@@ -87,16 +151,18 @@ it('starts and submits typed questions with no microphone and correlates deliver
     failure,
     { onTypedReceipt, onTypedError },
   );
-  const provider = (event: object) =>
-    channel.onmessage!({ data: JSON.stringify(event) });
-
   expect(await peer.offer()).toBe('offer');
-  expect(rtc.addTransceiver).toHaveBeenCalledWith('audio', {
+  expect(rtc.addTransceiver).toHaveBeenCalledWith(silence.track, {
     direction: 'sendrecv',
   });
-  expect(replaceTrack).not.toHaveBeenCalled();
+  expect(sender.track).toBe(silence.track);
+  expect(silence.source.offset.value).toBe(0);
+  expect(silence.source.connect).toHaveBeenCalledWith(silence.destination);
+  expect(silence.source.start).toHaveBeenCalledTimes(1);
+  expect(sender.replaceTrack).not.toHaveBeenCalled();
   provider({ type: 'session.started' });
   peer.activate(false);
+  expect(peer.hasMicrophone).toBe(false);
   peer.registerTyped('initial', 'My first question');
   expect(sent).not.toHaveBeenCalled();
   provider({ type: 'session.thinking.appended', client_event_id: 'initial' });
@@ -148,6 +214,9 @@ it('starts and submits typed questions with no microphone and correlates deliver
     'Latest question',
   ]);
   peer.close();
+  expect(silence.track.stop).toHaveBeenCalledTimes(1);
+  expect(silence.source.stop).toHaveBeenCalledTimes(1);
+  expect(silence.source.disconnect).toHaveBeenCalledTimes(1);
 });
 
 it('drains old audio independently of the receipt and keeps an enabled microphone across Send', async () => {
@@ -184,66 +253,65 @@ it('drains old audio independently of the receipt and keeps an enabled microphon
       return this.tracks;
     }
   }
-  const replaceTrack = jest.fn();
-  const channel = {
-    close: jest.fn(),
-    send: jest.fn(),
-    readyState: 'open',
-    onmessage: undefined as ((message: { data: string }) => void) | undefined,
-  };
-  const rtc = {
-    addTransceiver: () => ({ sender: { replaceTrack } }),
-    createDataChannel: () => channel,
-    createOffer: async () => ({ type: 'offer', sdp: 'offer' }),
-    setLocalDescription: jest.fn(),
-    iceGatheringState: 'complete',
-    localDescription: { sdp: 'offer' },
-    close: jest.fn(),
-    ontrack: undefined as
-      | ((event: { track: typeof output }) => void)
-      | undefined,
-  };
+  const { rtc, channel, sender, provider } = createTransport();
+  const successor = createTransport();
+  const silence = createSilentInput();
+  const successorSilence = createSilentInput();
   const speaker = { gain: { value: 0 }, connect: jest.fn() };
+  const successorSpeaker = { gain: { value: 0 }, connect: jest.fn() };
+  const createContext = (
+    gain: typeof speaker,
+    silentInput: typeof silence,
+  ) => ({
+    sampleRate: 48_000,
+    state: 'running',
+    createGain: () => gain,
+    createAnalyser: () => ({
+      fftSize: 0,
+      getFloatTimeDomainData: jest.fn(),
+    }),
+    createMediaStreamSource: ({ tracks }: Stream) => ({
+      connect: (node: {
+        getFloatTimeDomainData?: (data: Float32Array) => void;
+      }) => {
+        if (node.getFloatTimeDomainData) {
+          node.getFloatTimeDomainData = data =>
+            data.fill(tracks[0].enabled ? tracks[0].level : 0);
+        }
+      },
+      disconnect: jest.fn(),
+    }),
+    resume: async () => {},
+    close: async () => {},
+    ...silentInput.contextMethods,
+  });
   Object.assign(window, {
     MediaStream: Stream,
-    RTCPeerConnection: jest.fn(() => rtc),
-    AudioContext: jest.fn(() => ({
-      sampleRate: 48_000,
-      state: 'running',
-      createGain: () => speaker,
-      createAnalyser: () => ({
-        fftSize: 0,
-        getFloatTimeDomainData: jest.fn(),
-      }),
-      createMediaStreamSource: ({ tracks }: Stream) => ({
-        connect: (node: {
-          getFloatTimeDomainData?: (data: Float32Array) => void;
-        }) => {
-          if (node.getFloatTimeDomainData) {
-            node.getFloatTimeDomainData = data =>
-              data.fill(tracks[0].enabled ? tracks[0].level : 0);
-          }
-        },
-        disconnect: jest.fn(),
-      }),
-      resume: async () => {},
-      close: async () => {},
-    })),
+    RTCPeerConnection: jest
+      .fn()
+      .mockReturnValueOnce(rtc)
+      .mockReturnValueOnce(successor.rtc),
+    AudioContext: jest
+      .fn()
+      .mockImplementationOnce(() => createContext(speaker, silence))
+      .mockImplementationOnce(() =>
+        createContext(successorSpeaker, successorSilence),
+      ),
   });
+  const getUserMedia = jest.fn(async () => new Stream([microphone]));
   Object.defineProperty(navigator, 'mediaDevices', {
     configurable: true,
-    value: { getUserMedia: async () => new Stream([microphone]) },
+    value: { getUserMedia },
   });
 
   const onAudibleReply = jest.fn();
   const onSpokenQuestion = jest.fn();
   const transcript = new GptTranscript(jest.fn(), jest.fn());
+  const onMuteChanged = jest.spyOn(transcript, 'onMuteChanged');
   const peer = new GptPeer(transcript, jest.fn(), jest.fn(), {
     onAudibleReply,
     onSpokenQuestion,
   });
-  const provider = (event: object) =>
-    channel.onmessage!({ data: JSON.stringify(event) });
   const frame = (at: number) => {
     now = at;
     nextFrame?.(at);
@@ -259,13 +327,32 @@ it('drains old audio independently of the receipt and keeps an enabled microphon
     frame(20);
     expect(onAudibleReply).toHaveBeenLastCalledWith('initial');
     expect(peer.audibleNow).toBe(true);
+    expect(getUserMedia).not.toHaveBeenCalled();
+
+    getUserMedia.mockRejectedValueOnce(
+      new DOMException('Denied', 'NotAllowedError'),
+    );
+    await expect(peer.capture()).rejects.toMatchObject({
+      name: 'NotAllowedError',
+    });
+    expect(peer.audibleNow).toBe(true);
+    expect(peer.hasMicrophone).toBe(false);
+    expect(sender.track).toBe(silence.track);
 
     await peer.capture();
     peer.activate();
-    expect(replaceTrack).toHaveBeenCalledWith(microphone);
+    expect(sender.replaceTrack).toHaveBeenCalledWith(microphone);
     expect(microphone.enabled).toBe(true);
     frame(40);
     expect(peer.audibleNow).toBe(true);
+    expect(peer.toggle()).toBe(true);
+    expect(microphone.enabled).toBe(false);
+    expect(peer.audibleNow).toBe(true);
+    expect(onMuteChanged).toHaveBeenLastCalledWith(true, 40);
+    expect(peer.toggle()).toBe(false);
+    expect(microphone.enabled).toBe(true);
+    expect(onMuteChanged).toHaveBeenLastCalledWith(false, 40);
+    expect(channel.send).not.toHaveBeenCalled();
 
     provider({
       type: 'session.output_transcript.delta',
@@ -274,6 +361,12 @@ it('drains old audio independently of the receipt and keeps an enabled microphon
       end_ms: 1030,
     });
     peer.sendTyped('{}', 'follow-up', 'Say the next thing.');
+    // Queued analyser windows can still contain sound from before Send.
+    microphone.level = 0.3;
+    frame(50);
+    frame(70);
+    microphone.level = 0;
+    expect(onSpokenQuestion).not.toHaveBeenCalled();
     expect(microphone.enabled).toBe(true);
     expect(peer.audibleNow).toBe(false);
     expect(speaker.gain.value).toBe(0);
@@ -281,7 +374,7 @@ it('drains old audio independently of the receipt and keeps an enabled microphon
       type: 'session.thinking.appended',
       client_event_id: 'follow-up',
     });
-    for (let at = 60; at <= 500; at += 20) frame(at);
+    for (let at = 80; at <= 500; at += 20) frame(at);
     expect(onAudibleReply).toHaveBeenCalledTimes(1);
     expect(peer.audibleNow).toBe(false);
 
@@ -352,8 +445,15 @@ it('drains old audio independently of the receipt and keeps an enabled microphon
     expect(peer.audibleNow).toBe(false);
     expect(onSpokenQuestion).toHaveBeenCalledTimes(3);
     const replacedTranscript = new GptTranscript(jest.fn(), jest.fn());
-    replacement = new GptPeer(replacedTranscript, jest.fn(), jest.fn());
+    const replacementReady = jest.fn();
+    const replacementFailed = jest.fn();
+    replacement = new GptPeer(
+      replacedTranscript,
+      replacementReady,
+      replacementFailed,
+    );
     await replacement.copyMicrophone(peer);
+    await replacement.offer();
     // The learner starts speaking after the clone was created.
     microphone.level = 0.3;
     clone.level = 0.3;
@@ -361,13 +461,19 @@ it('drains old audio independently of the receipt and keeps an enabled microphon
     peer.holdForValidation();
     peer.close();
     expect(microphone.stop).toHaveBeenCalledTimes(1);
+    expect(rtc.close).toHaveBeenCalledTimes(1);
+    expect(channel.readyState).toBe('closed');
+    expect(successor.rtc.close).not.toHaveBeenCalled();
+    expect(successor.channel.readyState).toBe('open');
 
-    provider({ type: 'session.started' });
+    successor.provider({ type: 'session.started' });
+    expect(replacementReady).toHaveBeenCalledTimes(1);
+    expect(replacementFailed).not.toHaveBeenCalled();
     replacement.registerTyped('replacement', 'A long typed question.');
     replacement.activate();
-    expect(replaceTrack).toHaveBeenLastCalledWith(clone);
+    expect(successor.sender.track).toBe(clone);
     expect(clone.enabled).toBe(true);
-    provider({
+    successor.provider({
       type: 'session.input_transcript.delta',
       delta: 'Leftover speech.',
       start_ms: 0,
@@ -380,7 +486,7 @@ it('drains old audio independently of the receipt and keeps an enabled microphon
     for (let at = 2000; at <= 2140; at += 20) frame(at);
     clone.level = 0.3;
     frame(2160);
-    provider({
+    successor.provider({
       type: 'session.input_transcript.delta',
       delta: 'A new question after the pause.',
       start_ms: 180,
@@ -389,11 +495,33 @@ it('drains old audio independently of the receipt and keeps an enabled microphon
     expect(replacedTranscript.visibleMessages()).toEqual([
       { role: 'user', text: 'A new question after the pause.' },
     ]);
+    // Muting cuts off the old speech after a typed interruption.
+    // Waiting for measured quiet on unmute would swallow the next words.
+    replacement.sendTyped('{}', 'while-speaking', 'Switch again.');
+    expect(replacement.toggle()).toBe(true);
+    frame(2360);
+    expect(replacement.toggle()).toBe(false);
+    frame(2380);
+    successor.provider({
+      type: 'session.input_transcript.delta',
+      delta: 'Right after unmute.',
+      start_ms: 400,
+      end_ms: 440,
+    });
+    expect(replacedTranscript.visibleMessages()).toEqual([
+      { role: 'user', text: 'Right after unmute.' },
+    ]);
     replacement.holdForValidation();
     expect(replacement.hasMicrophone).toBe(true);
     replacement.pause();
     expect(replacement.hasMicrophone).toBe(false);
     expect(clone.stop).toHaveBeenCalledTimes(1);
+    expect(successor.sender.track).toBe(successorSilence.track);
+    expect(successorSilence.source.start).toHaveBeenCalledTimes(1);
+    replacement.activate(false);
+    expect(replacement.hasMicrophone).toBe(false);
+    replacement.sendTyped('{}', 'after-pause', 'Continue typing.');
+    expect(successor.channel.send).toHaveBeenCalledTimes(2);
   } finally {
     replacement?.close();
     peer.close();

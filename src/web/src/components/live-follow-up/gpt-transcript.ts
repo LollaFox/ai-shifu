@@ -28,6 +28,15 @@ type Playback = {
   onset: number;
   to: number;
   message: SpeakerMessage;
+  bridgesPrevious: boolean;
+};
+type MutedInput = {
+  from: number;
+  until?: number;
+  reply?: SpeakerMessage;
+  heardAnswer: boolean;
+  audibleMs: number;
+  lastAudibleAt: number;
 };
 
 type Exchange = {
@@ -49,7 +58,10 @@ const TEACHER_QUIET_MS = 720;
 const CAPTION_GRACE_MS = 320;
 const CAPTION_REORDER_MS = 120;
 const CAPTION_LEAD_MS = 600;
+const CAPTION_QUIET_BRIDGE_MS = 220;
 const QUEUED_AUDIO_GAP_MS = 220;
+const PRE_MUTE_CAPTION_GRACE_MS = 1000;
+const MUTED_REPLY_AUDIO_MS = 720;
 const DECODED_EDGE_SLACK_MS = 80;
 const INPUT_ONSET_SLACK_MS = 160;
 
@@ -93,11 +105,14 @@ export class GptTranscript {
   private readonly pending: TimedCaption[] = [];
   private readonly playback: Playback[] = [];
   private playing?: Playback;
+  private previousAudible?: Playback;
+  private mutedInput?: MutedInput;
   private lag?: number;
   private lastAlignedLag?: number;
   private lastOutputStart = -Infinity;
   private lastInputStart = -Infinity;
   private discardInputBefore = -Infinity;
+  private discardInputThroughMute = -Infinity;
   private discardOutputBefore = -Infinity;
   private discardOutputMediaThrough = -Infinity;
   private nextIndex = 1;
@@ -119,6 +134,8 @@ export class GptTranscript {
     return this.exchanges.length > 0;
   }
 
+  // Only the unsaved suffix travels with a replacement. After the writer
+  // drains, the server reads the saved prefix from the same lesson history.
   visibleMessages(): Array<{ role: SpeakerRole; text: string }> {
     return this.exchanges.flatMap(({ user, replies }) =>
       [user, ...replies]
@@ -164,13 +181,23 @@ export class GptTranscript {
       return;
     }
     const midpoint = (event.start_ms + event.end_ms) / 2;
-    const active = this.messages.active.user;
     if (
       midpoint < this.discardInputBefore ||
-      event.start_ms < this.lastInputStart ||
-      (active && midpoint < active.start - INPUT_ONSET_SLACK_MS)
+      event.end_ms < this.discardInputThroughMute ||
+      event.start_ms < this.lastInputStart
     )
       return;
+    const mute = this.mutedInput;
+    if (mute) {
+      if (midpoint <= mute.from) {
+        if (receivedAt - mute.from > PRE_MUTE_CAPTION_GRACE_MS) return;
+      } else {
+        if (mute.until === undefined || event.end_ms < mute.until) return;
+        this.resumeLearnerFromMute();
+      }
+    }
+    const active = this.messages.active.user;
+    if (active && midpoint < active.start - INPUT_ONSET_SLACK_MS) return;
     const student = active ?? this.startLearner(event.start_ms);
     this.lastCaption.user = Math.max(this.lastCaption.user, receivedAt);
     this.lastInputStart = event.start_ms;
@@ -179,9 +206,34 @@ export class GptTranscript {
     return active ? undefined : event.start_ms;
   }
 
+  onMuteChanged(muted: boolean, at: number) {
+    const previous = this.mutedInput;
+    const wasMuted = previous !== undefined && previous.until === undefined;
+    if (muted === wasMuted) return;
+
+    this.learnerQuiet.observe(at, undefined);
+    if (muted) {
+      if (previous?.until !== undefined)
+        this.discardInputThroughMute = previous.until;
+      this.mutedInput = {
+        from: at,
+        heardAnswer: previous?.heardAnswer ?? false,
+        audibleMs: 0,
+        lastAudibleAt: at,
+      };
+    } else if (previous) {
+      previous.until = at;
+    }
+  }
+
   /** Returns true on a new question onset, independent of any caption or gain. */
   observeLearner(at: number, speaking: boolean | undefined) {
-    if (this.reportLimitReached) return false;
+    if (
+      this.reportLimitReached ||
+      (this.mutedInput && this.mutedInput.until === undefined)
+    )
+      return false;
+    if (speaking) this.resumeLearnerFromMute();
     this.learnerQuiet.observe(at, speaking);
     const active = this.messages.active.user;
     if (speaking && !active) {
@@ -213,9 +265,11 @@ export class GptTranscript {
     windowMs: number,
   ) {
     if (this.reportLimitReached) return;
+    const quietSince = this.teacherQuiet.quietSince;
+    const wasMeasurablyQuiet = this.teacherQuiet.duration(at) > 0;
     this.teacherQuiet.observe(at, incoming);
-    if (audible && this.hasStudent) {
-      if (!this.playing) {
+    if (audible && incoming === true && this.hasStudent) {
+      if (!this.playing || at - this.playing.to > MAX_SAMPLE_GAP_MS) {
         const exchange = this.exchanges.at(-1)!;
         const old = this.messages.active.assistant;
         const message = this.messages.start(
@@ -224,18 +278,30 @@ export class GptTranscript {
           at - windowMs / 2,
         );
         if (!old) exchange.replies.push(message);
+        const previous = this.previousAudible;
         this.playing = {
           from: at - windowMs,
           onset: at - windowMs / 2,
           to: at,
           message,
+          // A caption may include a breath between two audible bursts.
+          // Only continuous, measured quiet can connect those bursts.
+          bridgesPrevious:
+            previous?.message === message &&
+            quietSince !== undefined &&
+            wasMeasurablyQuiet &&
+            quietSince - previous.to <= MAX_SAMPLE_GAP_MS &&
+            at - previous.to <= CAPTION_QUIET_BRIDGE_MS,
         };
         this.playback.push(this.playing);
       } else {
         this.playing.to = at;
       }
+      this.previousAudible = this.playing;
+      this.recordMutedReply(this.playing.message, at, windowMs);
     } else {
       this.playing = undefined;
+      if (incoming !== false) this.previousAudible = undefined;
     }
     if (this.pending.length) this.publishPlayback(at);
     if (
@@ -285,6 +351,7 @@ export class GptTranscript {
 
   interrupt() {
     this.playing = undefined;
+    this.previousAudible = undefined;
     const reply = this.messages.active.assistant;
     const exchange = reply
       ? this.exchanges.find(({ user }) => user.turnIndex === reply.turnIndex)
@@ -330,7 +397,6 @@ export class GptTranscript {
     if (!this.canSubmitTyped(question)) return;
     this.finish('user');
     this.finish('assistant');
-    this.playing = undefined;
     this.discardInputBefore = at;
     this.pending.length = 0;
     this.playback.length = 0;
@@ -345,13 +411,51 @@ export class GptTranscript {
     this.render(true);
     this.pending.length = 0;
     this.playback.length = 0;
-    this.playing = undefined;
+    this.mutedInput = undefined;
     if (at !== undefined) {
       this.discardInputBefore = at;
       this.discardOutputBefore = at;
       this.learnerQuiet.observe(at, undefined);
       this.teacherQuiet.observe(at, undefined);
     }
+  }
+
+  private resumeLearnerFromMute() {
+    const mute = this.mutedInput;
+    if (mute?.until === undefined) return;
+    // A fragment may start before this local time and still contain the
+    // opening word after unmute. Keep it if the interval reaches the boundary.
+    this.discardInputThroughMute = mute.until;
+    this.mutedInput = undefined;
+    // The first new speech supplies the onset. A deliberate mute through
+    // sustained teacher audio supplies evidence that it is a new question.
+    if (mute.heardAnswer) this.finish('user');
+  }
+
+  private recordMutedReply(
+    message: SpeakerMessage,
+    at: number,
+    windowMs: number,
+  ) {
+    const mute = this.mutedInput;
+    if (
+      !mute ||
+      mute.until !== undefined ||
+      mute.heardAnswer ||
+      message.turnIndex !== this.messages.active.user?.turnIndex
+    )
+      return;
+
+    if (mute.reply !== message) {
+      mute.reply = message;
+      mute.audibleMs = 0;
+    }
+    // Count only the part of each audible RMS window inside the mute.
+    // Separate short acknowledgments cannot accumulate into one answer.
+    const from = Math.max(mute.lastAudibleAt, at - windowMs);
+    mute.audibleMs += Math.max(0, at - from);
+    mute.lastAudibleAt = at;
+    mute.heardAnswer = mute.audibleMs >= MUTED_REPLY_AUDIO_MS;
   }
 
   private startLearner(at: number) {
@@ -411,6 +515,7 @@ export class GptTranscript {
     this.messages.finish(role, message.messageId);
     if (role === 'assistant') {
       this.playing = undefined;
+      this.previousAudible = undefined;
       for (let i = this.playback.length - 1; i >= 0; i--) {
         const span = this.playback[i];
         if (span.message !== message) continue;
@@ -466,28 +571,37 @@ export class GptTranscript {
         this.pending.shift();
         continue;
       }
-      const span = this.playback.find(
-        span =>
-          span.from <=
-            from + Math.min(this.lag!, caption.end_ms - caption.start_ms) &&
-          span.to >= to,
-      );
-      if (!span) {
-        // Once the audio has moved beyond this interval, it can no longer
-        // prevent later played words from growing the same message.
-        if ((this.playback.at(-1)?.from ?? -Infinity) > to) {
+      const message = this.playedCaption(from, to);
+      if (!message) {
+        // Skip intervals with no playable coverage once the audio moves past
+        // their end, so they cannot block later words from the same reply.
+        if ((this.playback.at(-1)?.to ?? -Infinity) > to) {
           this.pending.shift();
           continue;
         }
         break;
       }
       this.pending.shift();
-      if (span.message.final) continue;
-      if (!this.append(span.message, caption.delta)) break;
+      if (message.final) continue;
+      if (!this.append(message, caption.delta)) break;
       this.lastOutputStart = caption.start_ms;
       changed = true;
     }
     if (changed) this.render();
+  }
+
+  private playedCaption(from: number, to: number) {
+    let hasStart = false;
+    for (const span of this.playback) {
+      if (!span.bridgesPrevious) hasStart = false;
+      const overlaps =
+        from === to
+          ? span.from <= from && from <= span.to
+          : span.from < to && from < span.to;
+      if (!overlaps) continue;
+      if (span.from <= from) hasStart = true;
+      if (hasStart && span.to >= to) return span.message;
+    }
   }
 
   private alignPlayback(at: number) {

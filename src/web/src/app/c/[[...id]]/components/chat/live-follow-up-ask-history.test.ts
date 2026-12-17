@@ -202,10 +202,17 @@ it('keeps independent reply identities through late updates and repeated acknowl
     interrupted: false,
     replies: [],
   });
-  expect(unanswered.map(message => message.type)).toEqual([
-    'ask',
-    'answer',
-    'answer',
-    'ask',
+  expect(
+    unanswered.map(({ type, content, live_message_id, element_bid }) => [
+      type,
+      content,
+      live_message_id,
+      element_bid,
+    ]),
+  ).toEqual([
+    ['ask', 'What if it is empty?', 's1', 'saved-s1'],
+    ['answer', 'Yes.', 't1', 'saved-t1'],
+    ['answer', 'Yes.', 't2', 'saved-t2'],
+    ['ask', 'Another question?', 's2', 's2'],
   ]);
 });

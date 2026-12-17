@@ -190,11 +190,14 @@ export function useGptVoice(
   const live = useRef<Attempt | null>(null);
   const closing = useRef(new Map<LiveFollowUpTurnWriter, string>());
   const drainPrevious = useRef<(() => Promise<void>) | null>(null);
-  const admission = useRef(new LiveFollowUpSessionAdmission());
+  const [offerPending, setOfferPending] = useState(false);
+  const admission = useRef(new LiveFollowUpSessionAdmission(setOfferPending));
   const { prepare, readiness } = useLiveFollowUpReadiness(
     scope,
     'openai',
-    view.state !== 'ended',
+    // An offer being retired here is not another device. Keep the draft
+    // editable until retirement finishes, then refresh account ownership.
+    view.state !== 'ended' || offerPending,
   );
 
   const retire = useCallback(
@@ -488,10 +491,21 @@ export function useGptVoice(
       let interrupted = false;
       let muted = false;
       let notified = false;
+      let awaitingAdmission = false;
       const failure = (error?: unknown) => {
         if (!current()) return;
         if (prior && live.current === prior) {
-          if (notified) return;
+          if (
+            (awaitingAdmission && error === undefined) ||
+            (error instanceof LiveFollowUpControlError &&
+              error.reason === 'response_lost')
+          ) {
+            // The lost POST can still admit the replacement after a heartbeat
+            // validates the old peer. Keep both directions closed while its
+            // exact request is reconciled.
+            fail(prior, error);
+            return;
+          }
           notified = true;
           clearTimeout(attempt.timer);
           attempt.peer?.close({ flush: false });
@@ -632,6 +646,7 @@ export function useGptVoice(
             prior.ownership!.pause();
           } else await drainPrevious.current?.();
           if (!current()) return;
+          awaitingAdmission = true;
           const session = await admission.current.create(
             shifuBid,
             outlineBid,
@@ -652,6 +667,7 @@ export function useGptVoice(
             current,
             prior ? undefined : reason => reportAttempt(attempt, reason),
           );
+          awaitingAdmission = false;
           if (!current()) {
             await endLiveFollowUpSession(session.session_bid, 'ended_by_user');
             return;

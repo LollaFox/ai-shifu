@@ -15,6 +15,7 @@ switch to typing, hear the reply and reopen exactly the displayed dialogue.
 - [x] 2026-12-17 09:00 UTC — Passed the repository hooks and committed the implementation.
 - [x] 2026-12-17 09:06 UTC — Reviewed standards and spec independently against fork baseline `3bc2e6fac`.
 - [x] 2026-12-17 09:14 UTC — Verified the corrections in the complete learner browser suite and web unit suite.
+- [x] 2026-12-17 09:52 UTC — Reproduced and corrected the typed startup, mute and ownership failures from [PR #45](https://github.com/LollaFox/ai-shifu/pull/45).
 
 ## Surprises & Discoveries
 
@@ -50,9 +51,10 @@ in existing navigation and lesson tests, with no new diagnostics.
 ### Standards review
 
 The review identified five contract issues and four maintainability concerns.
-The writer and transcript now share the same report sizing code. At the
-existing 60 KiB transport budget, per-message bound or 200-turn session
-limit, stop before showing an unsavable caption and save the visible prefix.
+The writer and transcript now share the same report sizing code. If a
+caption would exceed the 60 KiB transport budget, the per-message bound
+or the 200-turn session limit, the client stops before displaying that
+caption and saves the visible prefix.
 Preflight a typed turn before dispatch so its draft survives a full session.
 Matched receipts and rejections remain measurable while paused or after a
 later question. Cancellation and excluded populations have browser coverage.
@@ -76,6 +78,28 @@ Recalibrate unpublished speech on later playback. Once a new student message
 appears, an unseen interrupted teacher caption cannot be inserted above it.
 Preserve the first-display order of all other replies.
 
+### Pull request review
+
+On the original branch, Chromium received zero input packets on a typed
+start and joined two distinct questions across a muted answer. The browser
+now sends generated silence until the learner enables capture. The initial
+question stays in the startup context once, as described in the
+[Live startup guide](https://developers.openai.com/api/docs/guides/live-conversations#greet-before-the-caller-speaks).
+On replacement, the server reads saved dialogue from lesson history and
+appends only the unsaved messages that the client supplies.
+
+A status check can arrive before a lost offer reaches Redis. Follow missing
+and pending results for up to 15 seconds without resending the question.
+Keep the draft editable during cleanup. A manual retry waits for the check
+and verifies ownership before submitting a new offer. Only an identified
+GPT owner can be replaced by GPT.
+
+Repeated Chromium runs also exposed microphone samples queued across Send.
+During setup these created an empty question that hid the actual reply in
+7 of 16 runs. The client waits 120 ms before accepting a new onset from the
+meter alone after Send. It still accepts fresh timed captions immediately.
+All 16 repetitions passed after the fix.
+
 ### Timing evidence and limits
 
 Local synthetic speech produced an 832 ms mid-question pause, a 640 ms
@@ -85,8 +109,13 @@ are 1,200 ms of measured learner quiet (480 ms after terminal punctuation),
 suppression checks 220 ms of decoded silence. A distinct onset after at
 least 65 ms of measured quiet can resume earlier outside the interrupted
 caption intervals. Missing samples cannot prove silence. RTP carries no
-per-reply identity here. Longer natural pauses and continuous audio across
-an interruption remain ambiguous. No paid calls were made. The running
+per-reply identity here. A teacher caption can span up to 220 ms of measured
+quiet within one reply when both ends were audible. After a deliberate
+mute, the next learner onset opens a new question if one teacher reply
+played for at least 720 ms during mute. Pre-mute captions get up to one
+second to reach their original message before new speech. Short answers,
+long acknowledgments and continuous audio across interruptions remain
+ambiguous. No paid calls were made. The running
 update tokenizer assumes `o200k_base`. Total startup token budgeting,
 compression and crash recovery remain out of scope.
 

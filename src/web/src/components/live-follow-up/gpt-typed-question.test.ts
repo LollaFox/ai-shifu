@@ -23,3 +23,26 @@ it('includes the escaped multilingual text in the same measured string', async (
   );
   expect(await buildGptUpdate('next', question.repeat(80))).toBeNull();
 });
+
+it.each([1, 2])(
+  'tries loading the tokenizer at most twice after %i failed loads',
+  async failures => {
+    const load = jest.fn(() => {
+      if (load.mock.calls.length <= failures)
+        throw new Error('Chunk load failed');
+      return { countTokens: () => 501 };
+    });
+    jest.doMock('gpt-tokenizer/encoding/o200k_base', load);
+    try {
+      await jest.isolateModulesAsync(async () => {
+        const { buildGptUpdate } = await import('./gpt-typed-question');
+        const update = buildGptUpdate('send-once', ' apple'.repeat(500));
+        if (failures === 1) await expect(update).resolves.toBeNull();
+        else await expect(update).rejects.toThrow('Chunk load failed');
+        expect(load).toHaveBeenCalledTimes(2);
+      });
+    } finally {
+      jest.dontMock('gpt-tokenizer/encoding/o200k_base');
+    }
+  },
+);

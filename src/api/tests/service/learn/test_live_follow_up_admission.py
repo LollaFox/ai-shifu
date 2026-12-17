@@ -1777,6 +1777,30 @@ def test_gpt_and_gemini_cannot_take_over_each_others_current_owner(
         )
 
 
+def test_gpt_cannot_replace_a_pre_upgrade_owner_without_a_provider_marker(
+    ready_app: Flask,
+    real_redis: RedisHarness,
+) -> None:
+    client = real_redis.client
+    first = _request(client)
+    owner = _begin(ready_app, first)
+    _complete(ready_app, first, owner)
+    head_key = _keys(ready_app, first, owner)[3]
+    head = _read_json(client, head_key)
+    del head["gpt"]
+    client.set(head_key, json.dumps(head), keepttl=True)
+
+    replacement = admission.begin_admission(
+        ready_app,
+        _successor(client, first, owner, gpt_replace=True),
+        session_bid="replacement",
+        rotation_enabled=True,
+        admission_mode=LiveAdmissionMode.SERVER_SESSION,
+    )
+    assert replacement.data["error_code"] == "ownership_conflict"
+    assert _read_json(client, head_key) == head
+
+
 def test_failed_gpt_handover_and_unregistered_connection_leave_restart_allowance(
     ready_app: Flask,
     real_redis: RedisHarness,

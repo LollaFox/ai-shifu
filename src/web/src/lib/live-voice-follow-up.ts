@@ -255,6 +255,7 @@ export const createLiveFollowUpSession = (
   shifuBid: string,
   outlineBid: string,
   payload: LiveFollowUpSessionRequest,
+  signal?: AbortSignal,
 ): Promise<
   LiveFollowUpSession | GptLiveSession | LiveFollowUpOperationResult
 > => {
@@ -263,6 +264,7 @@ export const createLiveFollowUpSession = (
     .post(sessionPath, payload, {
       skipErrorToast: true,
       credentials: 'include',
+      signal,
     })
     .then(ownerChanged) as Promise<
     LiveFollowUpSession | GptLiveSession | LiveFollowUpOperationResult
@@ -274,6 +276,7 @@ export const getLiveFollowUpOperationStatus = (
   outlineBid: string,
   requestBid: string,
   target: LiveFollowUpSessionRequest,
+  signal?: AbortSignal,
 ): Promise<LiveFollowUpOperationResult> =>
   request.post(
     `/api/learn/shifu/${encodeURIComponent(shifuBid)}/live-follow-up/${encodeURIComponent(outlineBid)}/session`,
@@ -300,7 +303,7 @@ export const getLiveFollowUpOperationStatus = (
         }),
       },
     },
-    { skipErrorToast: true, credentials: 'include' },
+    { skipErrorToast: true, credentials: 'include', signal },
   ) as Promise<LiveFollowUpOperationResult>;
 
 export const registerGptLiveSession = (
@@ -369,12 +372,13 @@ export const finalizeLiveFollowUpSession = (
 export const endLiveFollowUpSession = (
   sessionBid: string,
   reason: string,
+  signal?: AbortSignal,
 ): Promise<unknown> =>
   request
     .post(
       liveFollowUpSessionPath(sessionBid, 'end'),
       { reason },
-      { skipErrorToast: true, credentials: 'include', keepalive: true },
+      { skipErrorToast: true, credentials: 'include', keepalive: true, signal },
     )
     .then(ownerChanged);
 

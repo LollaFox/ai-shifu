@@ -46,6 +46,11 @@ const controlFailure = (result: LiveFollowUpOperationResult) =>
     result.capacity_scopes,
   );
 
+const isLegacyCapacityRejection = (error: unknown) =>
+  error instanceof Error &&
+  'code' in error &&
+  error.code === LIVE_FOLLOW_UP_CAPACITY_ERROR_CODE;
+
 // A lost SDP answer cannot be replayed. Release only the binding for
 // this exact offer. The server still enforces its outstanding credential cap.
 async function retireLostOffer(
@@ -53,47 +58,121 @@ async function retireLostOffer(
   status?: LiveFollowUpOperationResult,
 ) {
   const { shifuBid, outlineBid, target, requestBid } = request;
-  // Provisioning can still be in progress after a transport failure. Follow
-  // just this offer for the bounded server admission window, even after End.
-  // No SDP, provider credentials or learner content are sent in these probes.
+  const controller = new AbortController();
   const deadline = performance.now() + 15_000;
-  for (let probe = 0; probe <= 30; probe++) {
-    if (!status) {
-      status = await getLiveFollowUpOperationStatus(
+  const timer = setTimeout(() => controller.abort(), 15_000);
+  try {
+    while (!controller.signal.aborted && performance.now() < deadline) {
+      status ??= await getLiveFollowUpOperationStatus(
         shifuBid,
         outlineBid,
         requestBid,
         target,
+        controller.signal,
       ).catch(() => undefined);
-    }
-    if (status?.error_code === 'admission_unavailable') status = undefined;
-    if (status && status.request_bid !== requestBid) return;
-    if (status?.operation_status === 'issued') {
-      if (
-        !status.ownership_current ||
-        !status.admission_revision ||
-        !status.session_bid
+      if (controller.signal.aborted || performance.now() >= deadline) return;
+      if (status && status.request_bid !== requestBid) return;
+      if (status?.error_code === 'admission_unavailable') status = undefined;
+      if (status?.operation_status === 'issued') {
+        if (
+          !status.ownership_current ||
+          !status.admission_revision ||
+          !status.session_bid
+        )
+          return;
+        try {
+          await endLiveFollowUpSession(
+            status.session_bid,
+            'connection_error',
+            controller.signal,
+          );
+          return;
+        } catch {
+          // Confirm the same owner again before retrying a lost End.
+        }
+      } else if (
+        status &&
+        status.operation_status !== 'pending' &&
+        status.operation_status !== 'missing'
       )
         return;
-      try {
-        await endLiveFollowUpSession(status.session_bid, 'connection_error');
-        return;
-      } catch {
-        // Confirm the same owner again before retrying a lost End.
-      }
-    } else if (status && status.operation_status !== 'pending') return;
-    if (performance.now() >= deadline || probe === 30) return;
-    const delay = Math.min(500, Math.max(100, status?.retry_after_ms ?? 500));
-    await new Promise(resolve => setTimeout(resolve, delay));
-    status = undefined;
+
+      // A status lookup can overtake the original POST before Redis records it.
+      // Keep following only that request, without sending another offer.
+      const delay = Math.min(500, Math.max(100, status?.retry_after_ms ?? 500));
+      await new Promise(resolve =>
+        setTimeout(
+          resolve,
+          Math.min(delay, Math.max(0, deadline - performance.now())),
+        ),
+      );
+      status = undefined;
+    }
+  } finally {
+    clearTimeout(timer);
   }
 }
 
 /** Keeps only request identity across media teardown, never tokens or content. */
 export class LiveFollowUpSessionAdmission {
   private lastRequest: PendingRequest | null = null;
+  private gptAdmission: Promise<void> | undefined;
   private serial = 0;
   private clockOffsetMs = 0;
+
+  constructor(
+    private readonly onGptOfferPending?: (pending: boolean) => void,
+  ) {}
+
+  // The caller can fail immediately while later manual starts wait for the
+  // original POST and any metadata-only retirement to settle.
+  private async postGptOffer(
+    request: PendingRequest,
+    body: LiveFollowUpSessionRequest,
+    deadline: number,
+  ) {
+    let release!: () => void;
+    this.gptAdmission = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    this.onGptOfferPending?.(true);
+    const complete = () => {
+      this.gptAdmission = undefined;
+      this.onGptOfferPending?.(false);
+      release();
+    };
+    const controller = new AbortController();
+    const timer = setTimeout(
+      () => controller.abort(),
+      Math.max(0, deadline - performance.now()),
+    );
+    let recovery: Promise<void> | undefined;
+    try {
+      const result = await createLiveFollowUpSession(
+        request.shifuBid,
+        request.outlineBid,
+        body,
+        controller.signal,
+      ).catch((error: unknown) => {
+        if (isLegacyCapacityRejection(error)) throw error;
+        return undefined;
+      });
+      if (result && 'webrtc_answer' in result) return result;
+      const status =
+        result?.request_bid === request.requestBid &&
+        !('ephemeral_token' in result)
+          ? result
+          : undefined;
+      if (status?.operation_status === 'rejected') return status;
+
+      recovery = retireLostOffer(request, status);
+      throw new LiveFollowUpControlError('response_lost');
+    } finally {
+      clearTimeout(timer);
+      if (recovery) void recovery.then(complete, complete);
+      else complete();
+    }
+  }
 
   // A registration retry carries identifiers only. An ambiguous reply can be
   // recovered without repeating the provider exchange or the student input.
@@ -162,6 +241,10 @@ export class LiveFollowUpSessionAdmission {
       }
     };
     assertCurrent();
+    if (this.gptAdmission) {
+      await this.gptAdmission;
+      assertCurrent();
+    }
     const deadline = performance.now() + 20_000;
     let previous = this.lastRequest;
     // A lost legacy response cannot be looked up on an old server. Waiting out
@@ -303,7 +386,7 @@ export class LiveFollowUpSessionAdmission {
         startedAt: issuedAfter,
       };
       this.lastRequest = request;
-      const result = await createLiveFollowUpSession(shifuBid, outlineBid, {
+      const body = {
         ...target,
         ...(payload.webrtc_offer && { webrtc_offer: payload.webrtc_offer }),
         ...(payload.initial_question && {
@@ -312,19 +395,18 @@ export class LiveFollowUpSessionAdmission {
         ...(replacing && { visible_messages: payload.visible_messages }),
         operation: target.operation ?? 'create',
         request_bid: requestBid,
-      }).catch(async (error: unknown) => {
-        if (
-          serial === this.serial &&
-          error instanceof Error &&
-          'code' in error &&
-          error.code === LIVE_FOLLOW_UP_CAPACITY_ERROR_CODE
-        ) {
+      };
+      const result = await (
+        payload.webrtc_offer
+          ? this.postGptOffer(request, body, deadline)
+          : createLiveFollowUpSession(shifuBid, outlineBid, body)
+      ).catch(async (error: unknown) => {
+        if (serial === this.serial && isLegacyCapacityRejection(error)) {
           // Legacy capacity rejection is known to happen before token minting.
           // Keep the previous owner; an unknown transport failure is different.
           this.lastRequest = previous;
-        } else if (payload.webrtc_offer) {
-          await retireLostOffer(request);
         } else if (
+          !payload.webrtc_offer &&
           owner.rotation_enabled &&
           serial === this.serial &&
           isCurrent() &&
@@ -368,10 +450,8 @@ export class LiveFollowUpSessionAdmission {
           : result;
       }
       assertCurrent();
-      if (!result || result.request_bid !== requestBid) {
-        if (payload.webrtc_offer) await retireLostOffer(request);
+      if (!result || result.request_bid !== requestBid)
         throw new LiveFollowUpControlError('response_lost');
-      }
       if (result.operation_status === 'rejected') {
         this.lastRequest = previous;
         const serverTime = Date.parse(result.server_time ?? '');
@@ -386,7 +466,6 @@ export class LiveFollowUpSessionAdmission {
         }
         throw controlFailure(result);
       }
-      if (payload.webrtc_offer) await retireLostOffer(request, result);
       throw new LiveFollowUpControlError(
         result.operation_status === 'pending' ? 'pending' : 'response_lost',
         result.retry_after_ms,

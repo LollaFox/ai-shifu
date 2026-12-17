@@ -257,7 +257,7 @@ redis.call('ZREMRANGEBYSCORE', KEYS[12], '-inf', now)
 local active_head = head and head.expires_at_ms > now
     and (head.state == 'issued' or (head.state == 'pending' and head.deadline_ms > now))
 -- A pre-upgrade head without a provider marker retains ownership until End
--- or expiry. A Gemini rotation can only displace a known Gemini session.
+-- or expiry. Replacements require a known owner from the same provider.
 local blocks_gemini_replacement = active_head and head.gpt ~= false
 local predecessor = args.replace_session_bid ~= ''
 if args.takeover then
@@ -276,7 +276,7 @@ elseif predecessor then
         or head.identity ~= args.identity then return rejected('ownership_conflict') end
     if head.state == 'pending' and head.deadline_ms > now then return rejected('ownership_conflict') end
     if args.gpt then
-        if not args.gpt_replace or head.gpt == false or head.state ~= 'issued'
+        if not args.gpt_replace or head.gpt ~= true or head.state ~= 'issued'
             or head.expires_at_ms <= now or head.registration_pending then
             return rejected('ownership_conflict')
         end

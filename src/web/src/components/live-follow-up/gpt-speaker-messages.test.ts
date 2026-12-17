@@ -32,11 +32,17 @@ it.each(['user', 'assistant'] as const)(
     expect(
       messages.finish(role, original.messageId, original.text),
     ).toBeUndefined();
-    messages.finish(
-      role,
-      repeated.messageId,
-      'a substantially different upstream revision',
-    );
+    expect(
+      messages.finish(
+        role,
+        repeated.messageId,
+        'a substantially different upstream revision',
+      ),
+    ).toBe(repeated);
+    expect(repeated.final).toBe(true);
+    expect(messages.active[role]).toBeUndefined();
+    expect(messages.active[other]).toBe(ongoing);
+    expect(ongoing.final).toBe(false);
     expect(repeated.messageId).not.toBe(original.messageId);
     expect(repeated.text).toBe('A bunch of stuff');
   },

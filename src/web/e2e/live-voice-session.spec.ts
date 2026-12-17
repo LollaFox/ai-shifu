@@ -1428,6 +1428,42 @@ for (const outcome of ['denied', 'cancelled'] as const) {
   );
 }
 
+test('GPT keeps a new question separate after muting through the answer', async ({
+  page,
+}) => {
+  const { account, mute, unmute, end } = await openGpt(page);
+  const dialogue = [
+    'What is a loop?',
+    'It repeats a step.',
+    'Can you show me?',
+  ];
+  await page.evaluate(question => {
+    const voice = window.voicePeer;
+    voice.caption('input', question, 0, voice.elapsed());
+    voice.talk(false);
+  }, dialogue[0]);
+  await mute.click();
+  await expect(unmute).toBeEnabled();
+  await speakAnswer(page, dialogue[1]);
+  const heard = await page.evaluate(() => window.voicePeer.elapsed());
+  await page.waitForFunction(t => window.voicePeer.elapsed() > t + 1000, heard);
+  await page.evaluate(() => window.voicePeer.speak(0));
+  await unmute.click();
+  await page.evaluate(question => {
+    const voice = window.voicePeer;
+    voice.talk(true);
+    const now = voice.elapsed();
+    voice.caption('input', question, now, now + 80);
+  }, dialogue[2]);
+  await expect(page.getByRole('listitem')).toHaveText(dialogue, {
+    timeout: 3000,
+  });
+  await end.click();
+  await expect.poll(() => account.saved.length).toBe(2);
+  await reopen(page, account);
+  await expect(page.getByRole('listitem')).toHaveText(dialogue);
+});
+
 test('GPT typed entry hears a spoken answer with no microphone and can enable it later', async ({
   page,
 }) => {
@@ -1443,6 +1479,14 @@ test('GPT typed entry hears a spoken answer with no microphone and can enable it
   expect(account.starts).toMatchObject([
     { initial_question: 'What is a loop?' },
   ]);
+  // A typed start advances the Live clock without opening a microphone.
+  await expect
+    .poll(() => page.evaluate(() => window.voicePeer.packetsReceived()), {
+      timeout: 3000,
+    })
+    .toBeGreaterThan(2);
+  expect((await peer()).received).toBeLessThan(0.001);
+  expect(await page.evaluate(() => window.voicePeer.updates())).toEqual([]);
   expect((await audio()).tracks).toEqual([]);
   await page.evaluate(() => {
     const now = window.voicePeer.elapsed();
@@ -2067,6 +2111,7 @@ test('GPT retires a lost handover by request ID before a manual fresh Send', asy
   const { account, end } = await openGpt(page);
   let lostRequest = '';
   let probes = 0;
+  const issued = Promise.withResolvers<void>();
   await page.route('**/session', async route => {
     const body = route.request().postDataJSON();
     if (body.operation === 'replace') {
@@ -2081,36 +2126,37 @@ test('GPT retires a lost handover by request ID before a manual fresh Send', asy
         /apple|webrtc_offer|visible_messages/,
       );
       probes++;
+      if (probes === 3) await issued.promise;
       return route.fulfill({
         json: {
-          operation_status: probes === 1 ? 'pending' : 'issued',
+          operation_status: ['missing', 'pending', 'issued'][probes - 1],
           retry_after_ms: 100,
           request_bid: lostRequest,
-          session_bid: 'session-2',
-          admission_revision: 'revision-2',
-          ownership_current: true,
+          ...(probes === 3 && {
+            session_bid: 'session-2',
+            admission_revision: 'revision-2',
+            ownership_current: true,
+          }),
         },
       });
     }
     await route.fallback();
   });
-  await page.route('**/session-1/heartbeat', route =>
-    lostRequest
-      ? route.fulfill({
-          json: {
-            operation_status: 'rejected',
-            error_code: 'ownership_conflict',
-          },
-        })
-      : route.fallback(),
-  );
   await sendTyped(page, longQuestion);
-  await expect.poll(() => account.ended.length, { timeout: 4500 }).toBe(2);
-  expect(probes).toBe(2);
+  await expect(page.getByRole('alert')).toContainText(
+    chat.liveVoiceErrors.network_error,
+    { timeout: 4500 },
+  );
   await expect(page.getByRole('textbox')).toHaveValue(longQuestion);
+  await expect.poll(() => probes, { timeout: 4500 }).toBe(3);
   await page
     .getByRole('button', { name: chat.liveVoiceSend, exact: true })
     .click();
+  // Failure is visible before the lost offer is retired. Manual Send
+  // waits for retirement and never posts the original SDP twice.
+  expect(account.starts).toHaveLength(2);
+  issued.resolve();
+  await expect.poll(() => account.ended.length, { timeout: 4500 }).toBe(2);
   await expect(page.getByRole('textbox')).toHaveValue('');
   expect(account.starts.map(s => s.operation)).toEqual([
     'create',

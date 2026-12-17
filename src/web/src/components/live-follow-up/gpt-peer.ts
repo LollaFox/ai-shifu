@@ -41,6 +41,7 @@ export class GptPeer {
   private readonly rtc = new RTCPeerConnection();
   private readonly channel = this.rtc.createDataChannel('oai-events');
   private sender?: RTCRtpSender;
+  private silentInput?: { source: ConstantSourceNode; track: MediaStreamTrack };
   private mic?: MediaStreamTrack;
   private copiedMicrophoneFrom?: GptPeer;
   private closedWhileSpeaking = false;
@@ -62,6 +63,7 @@ export class GptPeer {
   private blocked = false;
   private blockedByLearner = false;
   private heldLearner = false;
+  private learnerMeterReadyAt = -Infinity;
   private readonly learnerQuiet = new QuietSignal();
   private readonly outputQuiet = new QuietSignal();
   private blockedThrough = -Infinity;
@@ -221,7 +223,9 @@ export class GptPeer {
     // Keep separate clocks for mic activity, decoded teacher audio before
     // gain, and audio that actually reaches the speaker.
     const speaking =
-      input === undefined ? undefined : input > (this.speaking ? 0.015 : 0.025);
+      input === undefined || local < this.learnerMeterReadyAt
+        ? undefined
+        : input > (this.speaking ? 0.015 : 0.025);
     if (speaking !== undefined) this.speaking = speaking;
     const incoming =
       output === undefined ? undefined : output > OUTPUT_THRESHOLD;
@@ -288,11 +292,30 @@ export class GptPeer {
     );
   };
 
+  private silentInputTrack() {
+    if (!this.silentInput) {
+      // GPT Live needs an active input timeline even when the learner types.
+      // Generate silence independently of microphone capture and playback.
+      const destination = this.context.createMediaStreamDestination();
+      destination.channelCount = 1;
+      const source = this.context.createConstantSource();
+      source.offset.value = 0;
+      source.connect(destination);
+      source.start();
+      this.silentInput = {
+        source,
+        track: destination.stream.getAudioTracks()[0],
+      };
+    }
+    return this.silentInput.track;
+  }
+
   private async attachMicrophone(
     track: MediaStreamTrack,
     stream: MediaStream,
     generation: number,
   ) {
+    let learner: ReturnType<typeof meter> | undefined;
     try {
       if (
         this.closed ||
@@ -302,16 +325,19 @@ export class GptPeer {
         throw new DOMException('Microphone unavailable', 'NotFoundError');
       }
       track.enabled = false;
-      this.sender ??= this.rtc.addTransceiver('audio', {
-        direction: 'sendrecv',
-      }).sender;
-      await this.sender.replaceTrack(track);
+      learner = meter(this.context, stream);
+      if (this.sender) await this.sender.replaceTrack(track);
+      else {
+        this.sender = this.rtc.addTransceiver(track, {
+          direction: 'sendrecv',
+        }).sender;
+      }
       if (this.closed || generation !== this.microphoneGeneration) {
         throw new Error('Microphone capture interrupted');
       }
       this.mic?.stop();
       this.learner?.source.disconnect();
-      this.learner = meter(this.context, stream);
+      this.learner = learner;
       this.mic = track;
       track.onended = () => {
         if (this.mic !== track || this.closed) return;
@@ -319,6 +345,7 @@ export class GptPeer {
         this.callbacks.onMicrophoneEnded?.();
       };
     } catch (error) {
+      learner?.source.disconnect();
       stream.getTracks().forEach(t => t.stop());
       throw error;
     }
@@ -337,15 +364,11 @@ export class GptPeer {
       audio: { echoCancellation: true, noiseSuppression: true },
     });
     const track = stream.getAudioTracks()[0];
-    try {
-      if (!(await ready) || !track || this.context.state !== 'running') {
-        throw new DOMException('Microphone unavailable', 'NotFoundError');
-      }
-      await this.attachMicrophone(track, stream, generation);
-    } catch (error) {
+    if (!(await ready) || !track || this.context.state !== 'running') {
       stream.getTracks().forEach(t => t.stop());
-      throw error;
+      throw new DOMException('Microphone unavailable', 'NotFoundError');
     }
+    await this.attachMicrophone(track, stream, generation);
   }
 
   async copyMicrophone(source: GptPeer) {
@@ -361,7 +384,8 @@ export class GptPeer {
 
   async offer() {
     await this.context.resume();
-    this.sender ??= this.rtc.addTransceiver('audio', {
+    if (this.closed) throw new Error('Offer unavailable');
+    this.sender ??= this.rtc.addTransceiver(this.silentInputTrack(), {
       direction: 'sendrecv',
     }).sender;
     await this.rtc.setLocalDescription(await this.rtc.createOffer());
@@ -412,7 +436,11 @@ export class GptPeer {
     }
     this.heldAt = undefined;
     this.heldMicEnabled = undefined;
-    if (this.mic) this.mic.enabled = micEnabled;
+    if (this.mic) {
+      const unmuted = micEnabled && !this.mic.enabled;
+      this.mic.enabled = micEnabled;
+      if (unmuted) this.transcript.onMuteChanged(false, this.elapsed());
+    }
     const predecessor = this.copiedMicrophoneFrom;
     this.copiedMicrophoneFrom = undefined;
     if (predecessor) {
@@ -429,10 +457,26 @@ export class GptPeer {
   }
 
   toggle() {
-    if (!this.mic || this.closed || this.paused || this.startedAt === undefined)
+    if (
+      this.mic?.readyState !== 'live' ||
+      this.closed ||
+      this.paused ||
+      this.startedAt === undefined
+    )
       return;
-    this.mic.enabled = !this.mic.enabled;
-    return !this.mic.enabled;
+    const muted = this.mic.enabled;
+    this.mic.enabled = !muted;
+    const at = this.elapsed();
+    this.speaking = false;
+    if (muted && this.heldLearner) {
+      // A typed Send suppressed the rest of this breath. Deliberately
+      // cutting capture also ends that hold, even without measured quiet.
+      this.heldLearner = false;
+      this.transcript.discardLearnerBefore(at);
+    }
+    this.learnerQuiet.observe(at, undefined);
+    this.transcript.onMuteChanged(muted, at);
+    return muted;
   }
 
   registerTyped(requestId: string, question: string) {
@@ -468,7 +512,13 @@ export class GptPeer {
     ) {
       this.silence(false, local);
     }
-    this.heldLearner = this.speaking;
+    this.heldLearner ||= this.speaking;
+    // During setup, buffered mic audio can reach the analyser several
+    // frames after Send. Ignore meter-only onsets for the release interval.
+    // Already-active speech still needs measured quiet. Captions stay live.
+    this.learnerMeterReadyAt = this.heldLearner
+      ? local
+      : local + MIC_RELEASE_QUIET_MS;
     this.learnerQuiet.observe(local, undefined);
     this.registerTyped(requestId, question);
     this.typed.set(requestId, 'pending');
@@ -498,6 +548,10 @@ export class GptPeer {
     this.speaking = false;
     this.heldLearner = false;
     this.learnerQuiet.observe(this.elapsed(), undefined);
+    if (!this.closed && this.sender) {
+      // The peer can resume by typing without acquiring another microphone.
+      void this.sender.replaceTrack(this.silentInputTrack()).catch(this.failed);
+    }
   }
 
   pause() {
@@ -540,6 +594,9 @@ export class GptPeer {
     }
     this.channel.close();
     this.rtc.close();
+    this.silentInput?.source.stop();
+    this.silentInput?.source.disconnect();
+    this.silentInput?.track.stop();
     this.decoder.srcObject = null;
     void this.context.close().catch(() => {});
     if (flush) this.transcript.flush();
