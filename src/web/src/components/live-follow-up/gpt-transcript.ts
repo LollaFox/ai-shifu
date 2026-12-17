@@ -17,6 +17,10 @@ type Playback = Interval & { onset: number };
 const playbackDelay = (span: Playback, word: Caption) =>
   Math.max(0, span.onset - word.start_ms);
 
+// Allow for timestamp quantization by at most one fragment on the media clock.
+const captionSlack = (word: Fragment, lag: number) =>
+  Math.min(lag, word.end_ms - word.start_ms);
+
 const isInput = (item: Fragment) =>
   item.type === 'session.input_transcript.delta';
 
@@ -153,9 +157,9 @@ export class GptTranscript {
     )
       return false;
 
-    // When two words cannot share the audio, prefer the smaller playback
-    // offset. The competing word must predate the sound and fit in full.
-    // Caption delivery order alone says nothing about which word played.
+    // Compare both captions on the media clock. Only reconsider a word
+    // just beyond the current window, then check that the entire word
+    // fits the measured audio under its proposed offset.
     const through = Math.max(first.end_ms, this.mediaTime(span.to));
     const next = this.fragments.find(
       f =>
@@ -163,8 +167,8 @@ export class GptTranscript {
         f.receivedAt !== undefined &&
         f.receivedAt >= span.from &&
         f.start_ms > through &&
-        f.end_ms <= span.from &&
-        f.end_ms - f.start_ms <= span.to - span.onset,
+        f.start_ms <= through + captionSlack(f, this.playbackLag ?? 0) &&
+        f.end_ms <= span.to - playbackDelay(span, f),
     );
     if (!next) return false;
     this.setAlignment(span, next);
@@ -194,8 +198,7 @@ export class GptTranscript {
     // Captions are quantized. A word can land in the following audio
     // frame, especially in a slowly spoken reply. Bound the alignment to a
     // single caption interval and the measured clock offset. Never move a cut.
-    const slack = Math.min(lag, f.end_ms - f.start_ms);
-    const latest = limit < f.end_ms ? limit : limit + slack;
+    const latest = limit < f.end_ms ? limit : limit + captionSlack(f, lag);
     for (let i = this.playback.length - 1; i >= 0; i--) {
       const span = this.playback[i];
       const through = span.to - lag;

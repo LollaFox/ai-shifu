@@ -31,23 +31,27 @@ function conversation() {
 const countingClipEnd = 2132;
 
 describe('GPT spoken transcript', () => {
-  it('credits a delayed first caption only to the audio that actually played', () => {
-    const { transcript, show, save, caption } = conversation();
-    caption('input', 'What is two plus three?', 600, 1406, 1200);
-    transcript.sample(2660, true, 85);
-    transcript.sample(3252, true, 85);
-    transcript.sample(3300, false, 85);
-    caption('output', 'Five.', 1400, 3400);
-    expect(show.mock.lastCall?.[0].playedAnswerTranscript).toBe('Five.');
-    caption('output', ' Never played.', 2500, 3750);
-    transcript.flush(4700);
-    expect(save).toHaveBeenCalledWith(
-      expect.objectContaining({
-        userTranscript: 'What is two plus three?',
-        playedAnswerTranscript: 'Five.',
-      }),
-    );
-  });
+  it.each([0, 1000])(
+    'keeps the delayed first reply with %i ms of extra local playback delay',
+    delay => {
+      const { transcript, show, save, caption } = conversation();
+      caption('input', 'What is two plus three?', 600, 1406, 1200);
+      transcript.sample(2660 + delay, true, 85);
+      transcript.sample(3252 + delay, true, 85);
+      transcript.sample(3300 + delay, false, 85);
+      caption('output', 'Five.', 1400, 3400 + delay);
+      expect(show.mock.lastCall?.[0].playedAnswerTranscript).toBe('Five.');
+      caption('output', ' Never played.', 2500, 3750 + delay);
+      expect(show.mock.lastCall?.[0].playedAnswerTranscript).toBe('Five.');
+      transcript.flush(4700 + delay);
+      expect(save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userTranscript: 'What is two plus three?',
+          playedAnswerTranscript: 'Five.',
+        }),
+      );
+    },
+  );
 
   it.each([
     [0, 1, 2, 3],
@@ -107,24 +111,26 @@ describe('GPT spoken transcript', () => {
   });
 
   it.each([
-    [3100, 3450],
-    [3100, 3250],
-    [3400, 3450],
-    [3100, 3850],
+    [3100, 3450, 2900],
+    [3100, 3250, 2900],
+    [3400, 3450, 2900],
+    [3100, 3850, 2900],
+    [2230, 2580, 2030],
   ])(
-    'recovers the reply when stale and matching captions arrive at %i and %i ms',
-    (staleAt, replyAt) => {
+    'recovers the reply for captions at %i and %i ms with playback starting at %i ms',
+    (staleAt, replyAt, playbackAt) => {
       const { transcript, show, save, caption } = conversation();
       caption('input', 'How?', 0, 250);
-      transcript.sample(2900, true, 85);
+      transcript.sample(playbackAt, true, 85);
+      const quietAt = playbackAt + 420;
       const stale = () => caption('output', 'Unheard.', 1200, staleAt);
       const heard = () => caption('output', 'Here.', 1800, replyAt);
-      if (staleAt < 3320) stale();
-      if (replyAt < 3320) heard();
-      transcript.sample(3300, true, 85);
-      transcript.sample(3320, false, 85);
-      if (staleAt >= 3320) stale();
-      if (replyAt >= 3320) heard();
+      if (staleAt < quietAt) stale();
+      if (replyAt < quietAt) heard();
+      transcript.sample(playbackAt + 400, true, 85);
+      transcript.sample(quietAt, false, 85);
+      if (staleAt >= quietAt) stale();
+      if (replyAt >= quietAt) heard();
       transcript.flush(4000);
       const reply = expect.objectContaining({
         userTranscript: 'How?',
@@ -176,7 +182,7 @@ describe('GPT spoken transcript', () => {
     );
   });
 
-  it('keeps the interrupted reply when a disconnected caption arrives after the cut', () => {
+  it('keeps the interrupted reply when a late caption arrives after the cut', () => {
     const { transcript, save, caption } = conversation();
     caption('input', 'How?', 0, 250);
     transcript.sample(2900, true, 85);
