@@ -46,6 +46,8 @@ it.each(['openai', 'google'] as const)(
     owner
       .mockRejectedValueOnce(new Error('owner probe failed'))
       .mockResolvedValueOnce({ ...revision, operation_status: 'issued' })
+      .mockRejectedValueOnce(new Error('owner refresh failed'))
+      .mockResolvedValueOnce({ ...revision, operation_status: 'rejected' })
       .mockResolvedValueOnce({ ...revision, operation_status: 'retired' });
     const { result } = renderHook(() =>
       useLiveFollowUpReadiness('scope', provider),
@@ -54,6 +56,11 @@ it.each(['openai', 'google'] as const)(
     expect(owner).toHaveBeenCalledTimes(1);
     expect(result.current.readiness).toBe('checking');
     await act(async () => jest.advanceTimersByTime(30000));
+    expect(result.current.readiness).toBe('busy');
+    // A failed refresh cannot clear an already confirmed busy waveform.
+    await act(async () => jest.advanceTimersByTime(30000));
+    expect(result.current.readiness).toBe('busy');
+    await act(async () => result.current.refresh());
     expect(result.current.readiness).toBe('busy');
     await act(async () => jest.advanceTimersByTime(30000));
     expect(result.current.readiness).toBe('ready');

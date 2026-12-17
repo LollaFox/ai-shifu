@@ -91,20 +91,16 @@ export class GptPeer {
         event.start_ms < this.resumedAt
       )
         return;
-      // A delayed input caption must never cut its own teacher reply.
-      // Only a fresh microphone onset interrupts the speaker.
-      // Store cuts in local time. The first output caption can establish
-      // the playback offset after an interruption has already ended.
-      if (
-        event.type === 'session.output_transcript.delta' &&
-        (event.start_ms >= this.transcript.mediaTime(this.discardFrom) ||
-          this.discarded.some(
-            span =>
-              event.start_ms >= this.transcript.mediaTime(span.from) &&
-              event.start_ms <= this.transcript.mediaTime(span.to),
-          ))
-      )
-        return;
+      // Discard intervals stay on the local clock because a late caption
+      // can establish the playback offset after an interruption has ended.
+      if (event.type === 'session.output_transcript.delta') {
+        const start = this.transcript.playbackTime(event.start_ms);
+        if (
+          start >= this.discardFrom ||
+          this.discarded.some(span => start >= span.from && start <= span.to)
+        )
+          return;
+      }
       this.transcript.caption(event, this.elapsed());
     };
   }

@@ -132,8 +132,10 @@ split the question and some words fell outside the sampled playback windows.
 Both fresh verification calls produced the expected paired turn.
 Offline review cases also cover audio arriving before the first caption.
 The browser keeps local playback intervals until it can measure the offset
-against a caption. It matches delayed learner words to microphone activity
-during the utterance, even when a later question is already underway.
+against a caption. Earlier words can revise that estimate while the exchange
+is still editable. A caption that spans a new microphone onset belongs to
+the new utterance if at least half the interval follows the onset. Moving
+a question boundary does not move the point where playback stopped.
 The offline timing cases are in
 [`gpt-transcript.test.ts`](../../../src/web/src/components/live-follow-up/gpt-transcript.test.ts).
 This check did not exercise a physical microphone or a deployed database.

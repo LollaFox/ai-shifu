@@ -48,7 +48,7 @@ from flaskr.service.learn.live_follow_up_capacity import (
     LiveFollowUpCapacityError,
 )
 from flaskr.service.learn.live_follow_up_config import (
-    LIVE_FOLLOW_UP_SESSION_SECONDS,
+    LIVE_FOLLOW_UP_SESSION_MS,
     is_gemini_live_rotation_enabled,
     is_live_follow_up_model,
     live_provider,
@@ -395,7 +395,7 @@ def _validate_turn_payload(payload: object) -> LiveTurnPersistenceInput:
         or len(answer_transcript) > _MAX_DIRECT_TRANSCRIPT_CHARS
         or type(interrupted) is not bool
         or type(latency_ms) is not int
-        or not 0 <= latency_ms <= LIVE_FOLLOW_UP_SESSION_SECONDS * 1000
+        or not 0 <= latency_ms <= LIVE_FOLLOW_UP_SESSION_MS
         or (usage_metadata is not None and not isinstance(usage_metadata, dict))
     ):
         raise_param_error("live_follow_up_turn")

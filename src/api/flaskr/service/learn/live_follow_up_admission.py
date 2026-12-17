@@ -32,7 +32,7 @@ from .live_follow_up_capacity import (
     _require_redis,
     default_live_follow_up_worker_id,
 )
-from .live_follow_up_config import LIVE_FOLLOW_UP_SESSION_SECONDS
+from .live_follow_up_config import LIVE_FOLLOW_UP_SESSION_MS
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -403,7 +403,7 @@ def _run(
 ) -> dict[str, object]:
     args = {
         "action": action,
-        "session_ms": LIVE_FOLLOW_UP_SESSION_SECONDS * 1000,
+        "session_ms": LIVE_FOLLOW_UP_SESSION_MS,
         "request_bid": request.request_bid,
         "target": _target(request),
         "identity": _identity(request.user_bid, request.origin),
@@ -485,7 +485,7 @@ def live_follow_up_readiness(
                     _READINESS_SCRIPT,
                     1,
                     f"{_key_prefix(app)}:v2:accounting",
-                    json.dumps({"session_ms": LIVE_FOLLOW_UP_SESSION_SECONDS * 1000}),
+                    json.dumps({"session_ms": LIVE_FOLLOW_UP_SESSION_MS}),
                 )
             )
         if result.get("ready") is True:
