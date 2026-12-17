@@ -14,7 +14,10 @@ import {
   LiveFollowUpTurnWriter,
   type LiveTurnCommit,
 } from './live-follow-up-turn-writer';
-import { LiveFollowUpSessionAdmission } from './live-follow-up-session-admission';
+import {
+  LiveFollowUpSessionAdmission,
+  UnconfirmedGptOfferError,
+} from './live-follow-up-session-admission';
 import { useLiveFollowUpReadiness } from './use-live-follow-up-readiness';
 import {
   initialState,
@@ -497,8 +500,7 @@ export function useGptVoice(
         if (prior && live.current === prior) {
           if (
             (awaitingAdmission && error === undefined) ||
-            (error instanceof LiveFollowUpControlError &&
-              error.reason === 'response_lost')
+            error instanceof UnconfirmedGptOfferError
           ) {
             // The lost POST can still admit the replacement after a heartbeat
             // validates the old peer. Keep both directions closed while its

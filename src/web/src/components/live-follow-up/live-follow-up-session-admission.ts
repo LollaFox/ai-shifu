@@ -51,6 +51,18 @@ const isLegacyCapacityRejection = (error: unknown) =>
   'code' in error &&
   error.code === LIVE_FOLLOW_UP_CAPACITY_ERROR_CODE;
 
+// A pending response and a lost response both require retiring this offer.
+// A definitive refusal can also carry a pending error code, but it leaves
+// the previous session available for ownership revalidation.
+export class UnconfirmedGptOfferError extends LiveFollowUpControlError {
+  constructor(status?: LiveFollowUpOperationResult) {
+    super(
+      status?.operation_status === 'pending' ? 'pending' : 'response_lost',
+      status?.retry_after_ms,
+    );
+  }
+}
+
 // A lost SDP answer cannot be replayed. Release only the binding for
 // this exact offer. The server still enforces its outstanding credential cap.
 async function retireLostOffer(
@@ -166,7 +178,7 @@ export class LiveFollowUpSessionAdmission {
       if (status?.operation_status === 'rejected') return status;
 
       recovery = retireLostOffer(request, status);
-      throw new LiveFollowUpControlError('response_lost');
+      throw new UnconfirmedGptOfferError(status);
     } finally {
       clearTimeout(timer);
       if (recovery) void recovery.then(complete, complete);

@@ -90,6 +90,7 @@ appends only the unsaved messages that the client supplies.
 
 A status check can arrive before a lost offer reaches Redis. Follow missing
 and pending results for up to 15 seconds without resending the question.
+Preserve the server's pending status and retry hint internally.
 Keep the draft editable during cleanup. A manual retry waits for the check
 and verifies ownership before submitting a new offer. Only an identified
 GPT owner can be replaced by GPT.
@@ -110,9 +111,12 @@ suppression checks 220 ms of decoded silence. A distinct onset after at
 least 65 ms of measured quiet can resume earlier outside the interrupted
 caption intervals. Missing samples cannot prove silence. RTP carries no
 per-reply identity here. A teacher caption can span up to 220 ms of measured
-quiet within one reply when both ends were audible. After a deliberate
-mute, the next learner onset opens a new question if one teacher reply
-played for at least 720 ms during mute. Pre-mute captions get up to one
+quiet within one reply. After a measured breath, the next phrase can lead
+its playback window by up to 80 ms if at least half the phrase reaches
+playback and its end was audible. After a deliberate mute, the next learner
+onset opens a new question if one teacher reply played for at least 720 ms
+during mute. A gap over 120 ms resets that count so separate acknowledgments
+cannot combine into a longer answer. Pre-mute captions get up to one
 second to reach their original message before new speech. Short answers,
 long acknowledgments and continuous audio across interruptions remain
 ambiguous. No paid calls were made. The running

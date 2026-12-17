@@ -28,7 +28,7 @@ type Playback = {
   onset: number;
   to: number;
   message: SpeakerMessage;
-  bridgesPrevious: boolean;
+  previousAudibleEnd?: number;
 };
 type MutedInput = {
   from: number;
@@ -286,12 +286,13 @@ export class GptTranscript {
           message,
           // A caption may include a breath between two audible bursts.
           // Only continuous, measured quiet can connect those bursts.
-          bridgesPrevious:
+          previousAudibleEnd:
             previous?.message === message &&
             quietSince !== undefined &&
             wasMeasurablyQuiet &&
-            quietSince - previous.to <= MAX_SAMPLE_GAP_MS &&
-            at - previous.to <= CAPTION_QUIET_BRIDGE_MS,
+            quietSince - previous.to <= MAX_SAMPLE_GAP_MS
+              ? previous.to
+              : undefined,
         };
         this.playback.push(this.playing);
       } else {
@@ -446,7 +447,7 @@ export class GptTranscript {
     )
       return;
 
-    if (mute.reply !== message) {
+    if (mute.reply !== message || at - mute.lastAudibleAt > MAX_SAMPLE_GAP_MS) {
       mute.reply = message;
       mute.audibleMs = 0;
     }
@@ -593,13 +594,25 @@ export class GptTranscript {
   private playedCaption(from: number, to: number) {
     let hasStart = false;
     for (const span of this.playback) {
-      if (!span.bridgesPrevious) hasStart = false;
+      const previousEnd = span.previousAudibleEnd;
+      if (
+        previousEnd === undefined ||
+        span.from - previousEnd > CAPTION_QUIET_BRIDGE_MS
+      )
+        hasStart = false;
       const overlaps =
         from === to
           ? span.from <= from && from <= span.to
           : span.from < to && from < span.to;
       if (!overlaps) continue;
-      if (span.from <= from) hasStart = true;
+      // The first burst sets the clock offset. After measured quiet the
+      // next words can lead their burst slightly. Require at least half of
+      // the caption to overlap the audio and never borrow an earlier onset.
+      const lead =
+        previousEnd !== undefined && from >= previousEnd
+          ? Math.min(DECODED_EDGE_SLACK_MS, (to - from) / 2)
+          : 0;
+      if (span.from <= from + lead) hasStart = true;
       if (hasStart && span.to >= to) return span.message;
     }
   }

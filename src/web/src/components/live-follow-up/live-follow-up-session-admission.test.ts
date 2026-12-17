@@ -116,6 +116,29 @@ describe('Live follow-up controlled admission', () => {
     },
   );
 
+  it('preserves a pending GPT offer and retry hint while retiring it in the background', async () => {
+    jest.useFakeTimers();
+    const end = jest.mocked(endLiveFollowUpSession).mockResolvedValue({});
+    create.mockImplementationOnce(async () =>
+      statusResult({ operation_status: 'pending', retry_after_ms: 350 }),
+    );
+    status.mockImplementationOnce(async () => statusResult());
+    await expect(startGpt()).rejects.toMatchObject({
+      reason: 'pending',
+      retryAfterMs: 350,
+    });
+    await jest.advanceTimersByTimeAsync(349);
+    expect(status).not.toHaveBeenCalled();
+    await jest.advanceTimersByTimeAsync(1);
+    expect(status).toHaveBeenCalledTimes(1);
+    expect(end).toHaveBeenCalledWith(
+      'session-1',
+      'connection_error',
+      expect.any(AbortSignal),
+    );
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
   it('reports failure before resolving a missing lost offer and holds manual Send until retirement', async () => {
     jest.useFakeTimers();
     let confirmEnd!: () => void;

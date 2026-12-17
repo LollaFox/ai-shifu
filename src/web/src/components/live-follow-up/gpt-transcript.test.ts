@@ -213,6 +213,46 @@ it.each([
   },
 );
 
+it('allows a small timing drift after a measured breath only for words overlapping playback', () => {
+  const { replay, caption, sample, save } = conversation();
+  replay.typed('Please explain.', 0);
+  caption('output', 'First step.', 100, 220, 170);
+  sample(220, 380, undefined, true);
+  sample(400, 540, undefined, false);
+  // The original 110 ms offset places the last caption at 520–660 ms.
+  // The second playback window starts at 540 ms.
+  caption('output', ' Silent.', 340, 395, 540);
+  caption('output', ' Mostly silent.', 396, 434, 542);
+  caption('output', ' Now repeat.', 410, 550, 545);
+  sample(560, 640, undefined, true);
+  expect(replay.visibleMessages().at(-1)?.text).toBe('First step.');
+  sample(660, 700, undefined, true);
+  replay.flush();
+  expect(save.mock.lastCall?.[0].playedAnswerTranscript).toBe(
+    'First step. Now repeat.',
+  );
+});
+
+it('does not combine two separate short acknowledgments into one sustained answer while muted', () => {
+  const { replay, caption, sample, save } = conversation();
+  sample(0, 280, true, false);
+  caption('input', 'What if', 0, 280, 300);
+  replay.onMuteChanged(true, 320);
+  caption('output', 'Mm-hmm.', 420, 720, 390);
+  sample(400, 800, undefined, true);
+  sample(820, 1080, undefined, false);
+  caption('output', ' Uh-huh.', 1120, 1420, 1090);
+  sample(1100, 1500, undefined, true);
+  replay.onMuteChanged(false, 1520);
+  caption('input', ' the list is empty?', 1540, 1700, 1720);
+  replay.flush();
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(save.mock.lastCall?.[0]).toMatchObject({
+    userTranscript: 'What if the list is empty?',
+    playedAnswerTranscript: 'Mm-hmm. Uh-huh.',
+  });
+});
+
 it('does not bridge a caption across an interrupted answer', () => {
   const { replay, caption, sample, save } = conversation();
   replay.typed('How do I start?', 0);
