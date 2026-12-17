@@ -12,6 +12,7 @@ type Caption = Fragment & {
   receivedAt?: number;
 };
 type Interval = { from: number; to: number };
+type Playback = Interval & { onset: number };
 
 const isInput = (item: Fragment) =>
   item.type === 'session.input_transcript.delta';
@@ -28,10 +29,10 @@ export class GptTranscript {
   private floor = -1;
   private microphone: Interval[] = [];
   private speaking = false;
-  private playback: Array<Interval & { onset: number }> = [];
+  private playback: Playback[] = [];
   private playing = false;
   private playbackLag?: number;
-  private alignedStart = Infinity;
+  private alignment?: { span: Playback; first: Caption };
   private cuts: Array<{ stoppedAt: number; nextStart: number }> = [];
   private previous = '';
   private hadExchange = false;
@@ -80,7 +81,7 @@ export class GptTranscript {
         a.start_ms - b.start_ms || Number(isInput(b)) - Number(isInput(a)),
     );
     if (!isInput(event)) {
-      this.alignPlayback(event.start_ms);
+      this.alignPlayback(caption);
       caption.heard = this.playedThrough(event) >= event.end_ms;
     }
     this.render();
@@ -88,10 +89,17 @@ export class GptTranscript {
 
   // Keep the measured audio in local time. Whichever arrives second, an
   // audible onset or its caption, can establish the provider clock offset.
-  private alignPlayback(start = Infinity) {
-    // Earlier words can arrive after the end of the reply. Only an earlier
-    // caption can revise the same onset, and only until it is committed.
-    if (this.playbackLag !== undefined && start >= this.alignedStart) return;
+  private alignPlayback(candidate?: Caption) {
+    if (this.playbackLag !== undefined) {
+      if (!this.alignment || candidate?.receivedAt === undefined) return;
+      const { span, first } = this.alignment;
+      if (candidate.start_ms < first.start_ms) {
+        this.tryEarlierWord(candidate);
+      } else if (this.canReplaceFirst(span, first, candidate)) {
+        this.setAlignment(span, candidate);
+      }
+      return;
+    }
     for (const span of this.playback) {
       const first = this.fragments.find(
         f =>
@@ -102,31 +110,82 @@ export class GptTranscript {
           // the gap exceeds even its own observed delivery delay.
           span.from - f.receivedAt <= f.receivedAt - f.start_ms,
       );
-      if (!first) continue;
-      this.alignedStart = first.start_ms;
-      const lag = Math.max(0, span.onset - first.start_ms);
-      if (lag === this.playbackLag) return;
-      this.playbackLag = lag;
-      for (const f of this.fragments) {
-        if (!isInput(f)) f.heard = this.playedThrough(f) >= f.end_ms;
-      }
-      return;
+      if (first) return this.setAlignment(span, first);
+    }
+  }
+
+  // Earlier words can extend the reply back only if the same audio still
+  // covers the original word and every confirmed word.
+  private tryEarlierWord(word: Caption) {
+    if (!this.alignment || word.receivedAt === undefined) return false;
+    const { span, first } = this.alignment;
+    if (word.start_ms >= first.start_ms || word.receivedAt < span.from)
+      return false;
+    const lag = Math.max(0, span.onset - word.start_ms);
+    if (first.start_ms + lag > span.to) return false;
+    if (
+      this.fragments.some(
+        f => f.heard && this.playedThrough(f, f.end_ms, lag) < f.end_ms,
+      )
+    )
+      return false;
+    this.setAlignment(span, word);
+    return true;
+  }
+
+  private canReplaceFirst(span: Playback, first: Caption, next: Caption) {
+    // Only a lone caption received mid-playback is provisional. A cut,
+    // a new onset or a second heard word closes that opportunity.
+    if (
+      first.receivedAt === undefined ||
+      first.receivedAt < span.from ||
+      first.receivedAt > span.to ||
+      this.playing ||
+      this.playback.at(-1) !== span ||
+      this.cuts.some(c => c.stoppedAt >= span.from) ||
+      this.fragments.some(f => f !== first && f.heard)
+    )
+      return false;
+
+    // The delayed caption must predate the sound and fit in full. Prefer
+    // its shorter delivery delay only if the two cannot share this span.
+    return (
+      next.receivedAt !== undefined &&
+      next.receivedAt > span.to &&
+      next.receivedAt - next.start_ms < first.receivedAt - first.start_ms &&
+      next.start_ms > this.mediaTime(span.to) &&
+      next.end_ms <= span.from &&
+      next.end_ms - next.start_ms <= span.to - span.onset
+    );
+  }
+
+  private setAlignment(span: Playback, first: Caption) {
+    this.alignment = { span, first };
+    const lag = Math.max(0, span.onset - first.start_ms);
+    if (lag === this.playbackLag) return;
+    this.playbackLag = lag;
+    for (const f of this.fragments) {
+      if (!isInput(f)) f.heard = this.playedThrough(f) >= f.end_ms;
     }
   }
 
   // Match each caption to its own interval. A later answer cannot supply
   // evidence of playback for a caption in an earlier silent gap.
-  private playedThrough(f: Fragment, limit = f.end_ms) {
+  private playedThrough(
+    f: Fragment,
+    limit = f.end_ms,
+    lag = this.playbackLag ?? 0,
+  ) {
     // Captions are quantized. A word can land in the following audio
     // frame, especially in a slowly spoken reply. Bound the alignment to a
     // single caption interval and the measured clock offset. Never move a cut.
-    const slack = Math.min(this.playbackLag ?? 0, f.end_ms - f.start_ms);
+    const slack = Math.min(lag, f.end_ms - f.start_ms);
     const latest = limit < f.end_ms ? limit : limit + slack;
     for (let i = this.playback.length - 1; i >= 0; i--) {
       const span = this.playback[i];
-      const through = this.mediaTime(span.to);
+      const through = span.to - lag;
       if (through < f.start_ms) break;
-      if (this.mediaTime(span.from) <= latest) return through;
+      if (span.from - lag <= latest) return through;
     }
     return -1;
   }
@@ -158,13 +217,15 @@ export class GptTranscript {
       this.playing = true;
       this.alignPlayback();
     } else this.playback[this.playback.length - 1].to = local;
-    const now = this.mediaTime(local);
     let changed = false;
     for (const f of this.fragments) {
+      if (isInput(f)) continue;
+      // A word delivered while audio was playing may only fit now.
+      if (this.alignment?.span.to === local && this.tryEarlierWord(f))
+        changed = true;
       if (
-        !isInput(f) &&
         !f.heard &&
-        f.end_ms <= now &&
+        f.end_ms <= this.mediaTime(local) &&
         this.playedThrough(f) >= f.end_ms
       ) {
         f.heard = true;
@@ -302,6 +363,8 @@ export class GptTranscript {
   }
 
   private commit(turn: LiveTurnCommit) {
+    // Keep the clock offset, but never realign a committed exchange.
+    this.alignment = undefined;
     if (turn.userTranscript.trim() && turn.playedAnswerTranscript.trim())
       this.hadExchange = true;
     this.save(turn);
