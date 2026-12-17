@@ -23,6 +23,72 @@ beforeEach(() => {
   mockTrack.mockResolvedValue(undefined);
 });
 
+it('tracks Gemini uploads once, retains only prepared files and clears bytes with the draft', async () => {
+  const pixel = { mimeType: 'image/jpeg', data: 'private-bytes' };
+  const prepare = jest
+    .fn()
+    .mockResolvedValueOnce(pixel)
+    .mockRejectedValueOnce(new Error('private error'));
+  mockTrack.mockRejectedValue(new Error('offline'));
+  const { result, rerender } = renderHook(
+    (scope: string) =>
+      useLearnerImages(scope, 'gemini_live', false, [], prepare),
+    { initialProps: 'lesson' },
+  );
+  await act(() => result.current.addFiles([file(), file()]));
+  rerender('lesson');
+  expect(result.current.attachments).toEqual([
+    { url: result.current.images[0], inlineData: pixel },
+  ]);
+  expect(result.current.images).toHaveLength(1);
+  expect(mockTrack.mock.calls).toEqual([
+    ['learner_image_upload_started', { surface: 'gemini_live' }],
+    [
+      'learner_image_upload_finished',
+      { surface: 'gemini_live', outcome: 'success' },
+    ],
+    ['learner_image_upload_started', { surface: 'gemini_live' }],
+    [
+      'learner_image_upload_finished',
+      { surface: 'gemini_live', outcome: 'failed' },
+    ],
+  ]);
+  expect(JSON.stringify(mockTrack.mock.calls)).not.toMatch(
+    /private|png|image\/jpeg/,
+  );
+  rerender('next');
+  expect(result.current.attachments).toEqual([]);
+  expect(result.current.images).toEqual([]);
+});
+
+it('discards an obsolete Gemini conversion and excludes preview from tracking', async () => {
+  let finish!: (value: { mimeType: string; data: string }) => void;
+  const prepare = jest.fn(
+    () =>
+      new Promise<{ mimeType: string; data: string }>(resolve => {
+        finish = resolve;
+      }),
+  );
+  const { result, rerender } = renderHook(
+    (scope: string) =>
+      useLearnerImages(scope, 'gemini_live', true, [], prepare),
+    { initialProps: 'lesson' },
+  );
+  let uploading!: Promise<void>;
+  await act(async () => {
+    uploading = result.current.addFiles([file()]);
+  });
+  expect(result.current.uploading).toBe(true);
+  rerender('next');
+  await act(async () => {
+    finish({ mimeType: 'image/jpeg', data: 'private' });
+    await uploading;
+  });
+  expect(result.current.images).toEqual([]);
+  expect(result.current.attachments).toEqual([]);
+  expect(mockTrack).not.toHaveBeenCalled();
+});
+
 it('tracks one attempt and success per accepted upload, without content or rerender duplicates', async () => {
   const { result, rerender } = renderHook(() =>
     useLearnerImages('lesson', 'answer'),

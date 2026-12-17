@@ -17,6 +17,11 @@ import { toast, toastOnce } from '@/hooks/use-toast';
 import { useAskStateStore } from './use-ask-state-store';
 import { mockLiveVoiceController } from '@/components/live-follow-up/live-voice-follow-up.test-support';
 
+const mockUpload = jest.fn();
+const mockPrepare = jest.fn();
+jest.mock('@/components/live-follow-up/gemini-live-image', () => ({
+  prepareGeminiImage: (file: File) => mockPrepare(file),
+}));
 const mockTrackEvent = jest.fn();
 let mockLanguage = 'zh-CN';
 
@@ -83,6 +88,8 @@ jest.mock('markdown-flow-ui/renderer', () => ({
     </div>
   ),
   MarkdownFlowInput: ({
+    showImageInput,
+    imageInput,
     disabled,
     locale,
     lang,
@@ -92,6 +99,8 @@ jest.mock('markdown-flow-ui/renderer', () => ({
     sendShortcut,
     textareaClassName,
   }: {
+    showImageInput?: boolean;
+    imageInput?: import('markdown-flow-ui/renderer').ImageInputOptions;
     disabled?: boolean;
     locale?: string;
     lang?: string;
@@ -107,6 +116,29 @@ jest.mock('markdown-flow-ui/renderer', () => ({
       lang={lang}
       data-send-shortcut={sendShortcut}
     >
+      {showImageInput && imageInput && (
+        <>
+          <input
+            hidden
+            type='file'
+            onChange={event => {
+              imageInput.onSelect?.(Array.from(event.target.files ?? []));
+            }}
+          />
+          {imageInput.images.map((url, index) => (
+            <button
+              key={url}
+              aria-label='remove-attachment'
+              onClick={() => imageInput.onRemove?.(index)}
+            >
+              <img
+                src={url}
+                alt='attachment'
+              />
+            </button>
+          ))}
+        </>
+      )}
       <textarea
         disabled={disabled}
         aria-label='ask-input'
@@ -200,6 +232,7 @@ jest.mock('@/components/live-follow-up/live-voice-follow-up-audio', () => ({
 }));
 
 jest.mock('@/api/learning', () => ({
+  uploadLearnerImage: (file: File) => mockUpload(file),
   transcribeFollowUp: (...args: unknown[]) => mockTranscribe(...args),
   BLOCK_TYPE: {
     CONTENT: 'content',
@@ -931,6 +964,131 @@ describe('AskBlock', () => {
         'learner_follow_up_dictation_result',
         { mode: 'text', action: 'send', outcome: 'success' },
       ]);
+    });
+
+    const uploaded =
+      'https://images.example/learner-images/' + 'b'.repeat(32) + '.png';
+    const prepare = { mimeType: 'image/jpeg', data: 'private-bytes' };
+    const image = new File(['picture'], 'private.png', { type: 'image/png' });
+    const attach = async (container: HTMLElement) => {
+      mockUpload.mockResolvedValueOnce(uploaded);
+      mockPrepare.mockResolvedValueOnce(prepare);
+      const picker =
+        container.querySelector<HTMLInputElement>('input[type=file]')!;
+      fireEvent.change(picker, { target: { files: [image] } });
+      await screen.findByRole('img', { name: 'attachment' });
+      expect(picker.value).toBe('');
+    };
+
+    it.each(['openai', undefined] as const)(
+      'keeps %s Live free of uploads and uses the original text path',
+      async liveProvider => {
+        const liveVoice = mockLiveVoiceController({ liveProvider });
+        const { container } = render(
+          <AskBlock
+            {...props}
+            followUpMode='live_voice'
+            liveVoice={liveVoice}
+          />,
+        );
+        expect(container.querySelector('input[type=file]')).toBeNull();
+        expect(
+          screen.getByLabelText('module.chat.liveVoiceStartMicrophone'),
+        ).toBeEnabled();
+        fireEvent.change(screen.getByRole('textbox'), {
+          target: { value: 'question' },
+        });
+        fireEvent.click(screen.getByLabelText(send));
+        await waitFor(() =>
+          expect(screen.getByRole('textbox')).toHaveValue(''),
+        );
+        expect(liveVoice.sendText).toHaveBeenCalledWith(
+          { anchorElementBid: 'element-1', surface: 'read_content' },
+          'question',
+          'button',
+        );
+        expect(mockUpload).not.toHaveBeenCalled();
+      },
+    );
+
+    it('restores the Gemini image after discarding dictation and sends it with the next take', async () => {
+      const liveVoice = mockLiveVoiceController({ liveProvider: 'google' });
+      const { container } = render(
+        <AskBlock
+          {...props}
+          followUpMode='live_voice'
+          liveVoice={liveVoice}
+        />,
+      );
+      await attach(container);
+      expect(mockUpload).toHaveBeenCalledWith(image);
+      expect(mockPrepare).toHaveBeenCalledWith(image);
+      await speak();
+      expect(
+        screen.queryByRole('button', { name: 'remove-attachment' }),
+      ).toBeNull();
+      fireEvent.click(screen.getByLabelText('module.chat.dictationCancel'));
+      await screen.findByRole('button', { name: 'remove-attachment' });
+      expect(screen.getByRole('img', { name: 'attachment' })).toHaveAttribute(
+        'src',
+        uploaded,
+      );
+      expect(liveVoice.sendText).not.toHaveBeenCalled();
+      await speak();
+      fireEvent.click(screen.getByRole('button', { name: send }));
+      await waitFor(() =>
+        expect(liveVoice.sendText).toHaveBeenCalledWith(
+          { anchorElementBid: 'element-1', surface: 'read_content' },
+          'ice float?',
+          'button',
+          [{ url: uploaded, inlineData: prepare }],
+        ),
+      );
+      expect(screen.queryByLabelText('remove-attachment')).toBeNull();
+      expect(mockGetRunMessage).not.toHaveBeenCalled();
+      expect(mockUpload).toHaveBeenCalledTimes(1);
+    });
+
+    it('lets an active Gemini learner remove, retry and send an image without text', async () => {
+      const sendText = jest
+        .fn()
+        .mockResolvedValueOnce(false)
+        .mockResolvedValueOnce(true);
+      const liveVoice = mockLiveVoiceController({
+        liveProvider: 'google',
+        open: true,
+        state: 'listening',
+        anchorElementBid: 'element-1',
+        microphoneMode: 'live',
+        sendText,
+      });
+      const { container } = render(
+        <AskBlock
+          {...props}
+          followUpMode='live_voice'
+          liveVoice={liveVoice}
+        />,
+      );
+      expect(screen.getByLabelText('module.chat.liveVoiceMute')).toBeEnabled();
+      await attach(container);
+      expect(liveVoice.stopMicrophone).toHaveBeenCalledTimes(1);
+      fireEvent.click(screen.getByLabelText('remove-attachment'));
+      expect(screen.queryByLabelText(send)).toBeNull();
+      await attach(container);
+      await act(async () => fireEvent.click(screen.getByLabelText(send)));
+      expect(screen.getByLabelText('remove-attachment')).toBeEnabled();
+      fireEvent.click(screen.getByLabelText(send));
+      await waitFor(() =>
+        expect(screen.queryByLabelText('remove-attachment')).toBeNull(),
+      );
+      expect(sendText).toHaveBeenCalledTimes(2);
+      expect(sendText).toHaveBeenLastCalledWith(
+        expect.anything(),
+        '',
+        'button',
+        [{ url: uploaded, inlineData: prepare }],
+      );
+      expect(liveVoice.startMicrophone).not.toHaveBeenCalled();
     });
 
     it('uses Live text transport in a voice-enabled lesson and excludes active and muted calls', async () => {

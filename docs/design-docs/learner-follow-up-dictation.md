@@ -60,6 +60,20 @@ During microphone setup the screen reader reports preparation. Recording
 starts only after permission and audio setup succeed. Stop and Send move
 focus to the discard button during transcription.
 
+## Gemini Live attachments
+
+Gemini Live offers Add image in the first position of the composer. A
+successful upload shows a removable thumbnail and enables Send even for
+an image alone. Selecting an image switches to composing a question, just
+like typing. Dictation temporarily covers the draft. Discard restores the
+images. A failed send leaves the draft available for retry.
+
+Only the Google controller accepts this input. The browser sends a single
+Gemini user turn containing the selected image parts and any text. The
+normal upload supplies the stored references for follow-up history.
+Neither the image bytes nor filenames belong in transcript reports.
+See the [Gemini analytics contract](../product-specs/gemini-live-follow-up-analytics.md).
+
 ## Integration and recovery
 
 - Keep the draft in `AskBlock.tsx`. Preserve images and snapshot the cursor,

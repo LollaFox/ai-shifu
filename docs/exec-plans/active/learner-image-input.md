@@ -51,9 +51,10 @@ gateway reads the verified local file and sends its data as a model image part.
 - Preserve editable inputs while an upload is in progress and block submission
   until it settles. Text and images share the existing send control.
 - Existing model selection remains authoritative. Vision requires a compatible
-  configured model. Live voice and third-party workflow image transport are out
-  of scope. Third-party workflows reject new image submissions and receive
-  a text notice for earlier attachments, preserving earlier text.
+  configured model. The [Gemini Live composer](../../design-docs/learner-follow-up-dictation.md)
+  handles image questions separately. Third-party workflows reject new
+  image submissions and receive a text notice for earlier attachments,
+  preserving earlier text.
 
 ## Outcomes & Retrospective
 
@@ -98,13 +99,15 @@ See [Frontend Product Analytics](../../references/frontend-product-analytics.md)
 - Trigger: after a valid file is accepted for upload; exactly one terminal event
   on success or failure. Validation refusals emit neither event.
 - Population: learner members and guests using editable lesson or text follow-up
-  controls. Exclude previews, readonly/print history and live voice controls.
+  controls. The [Gemini extension](../../product-specs/gemini-live-follow-up-analytics.md)
+  also covers editable Gemini Live follow-ups. Exclude previews, readonly/print
+  history and other live voice controls.
 - Count unit/deduplication: one file upload invocation, guarded against concurrent
   batches; no render or history events. No persisted cross-tab deduplication.
 - Correlation: aggregate only; no exact attempt join is claimed.
 - Consumer: product owner's daily feature reliability query; no existing dashboard
   or event is renamed. Additive new family, no historical backfill.
-- Schema: `surface` enum `answer|follow_up`; finished also has `outcome` enum
+- Schema: `surface` enum `answer|follow_up|gemini_live`; finished also has `outcome` enum
   `success|failed`. No filenames, image URLs, text, prompts or errors.
 - Verification: exact names/payloads, eligibility, terminal outcomes, no render
   duplicates, sensitive-field absence and throwing tracker isolation.

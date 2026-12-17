@@ -51,11 +51,13 @@ export const buildLiveVoiceFollowUpTextAnalytics = (
   input: LiveVoiceFollowUpBaseAnalyticsInput & {
     submissionMethod: 'keyboard' | 'button';
     interrupted: boolean;
+    hasImages?: boolean;
   },
 ) => ({
   ...buildLiveVoiceFollowUpAttemptAnalytics(input),
   submission_method: input.submissionMethod,
   interrupted: input.interrupted,
+  ...(input.hasImages && { has_images: true }),
 });
 
 export const buildLiveVoiceFollowUpMuteAnalytics = (
