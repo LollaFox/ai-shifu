@@ -233,6 +233,56 @@ it('allows a small timing drift after a measured breath only for words overlappi
   );
 });
 
+it.each([
+  { overlap: false, lastWindow: 900, heard: false },
+  { overlap: true, lastWindow: 920, heard: false },
+  { overlap: true, lastWindow: 915, heard: true },
+])(
+  'counts only distinct playback within a leading caption ($overlap, $lastWindow)',
+  ({ overlap, lastWindow, heard }) => {
+    const { replay, caption, sample, save } = conversation();
+    replay.typed('Explain it.', 0);
+    caption('output', 'First.', 200, 300, 160);
+    sample(200, 380, undefined, true);
+    sample(400, 520, undefined, false);
+    caption('output', ' Next.', 490, 850, 525);
+    // A 4096-frame window at 48 kHz lasts about 85 ms. The first 105 ms
+    // of playback covers 535–640. Overlapping samples can extend it to 695.
+    replay.observeTeacher(620, true, true, 85);
+    replay.observeTeacher(640, true, true, 85);
+    replay.observeTeacher(660, false, false, 85);
+    if (overlap) replay.observeTeacher(695, true, true, 85);
+    sample(700, 880, undefined, false);
+    replay.observeTeacher(lastWindow, true, true, 85);
+    // Totals of 140 and 175 ms fall short. Exactly 180 of 360 ms qualifies.
+    caption('output', ' Last.', 880, 900, 930);
+    replay.observeTeacher(940, true, true, 85);
+    replay.flush();
+    expect(save.mock.lastCall?.[0].playedAnswerTranscript).toBe(
+      heard ? 'First. Next. Last.' : 'First. Last.',
+    );
+  },
+);
+
+it.each([95, 120, 121])(
+  'measures the %i ms gap between audible windows while muted',
+  gap => {
+    const { replay, caption, sample, save } = conversation();
+    sample(0, 220, true, false);
+    caption('input', 'What about', 0, 220, 230);
+    replay.onMuteChanged(true, 260);
+    sample(300, 740, undefined, true);
+    sample(760, 900, undefined, false);
+    const next = 740 + gap + 85;
+    for (let at = next; at <= next + 300; at += 20)
+      replay.observeTeacher(at, true, true, 85);
+    replay.onMuteChanged(false, 1300);
+    caption('input', ' a loop?', 1310, 1400, 1420);
+    replay.flush();
+    expect(save).toHaveBeenCalledTimes(gap > 120 ? 1 : 2);
+  },
+);
+
 it('does not combine two separate short acknowledgments into one sustained answer while muted', () => {
   const { replay, caption, sample, save } = conversation();
   sample(0, 280, true, false);

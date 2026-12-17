@@ -447,13 +447,16 @@ export class GptTranscript {
     )
       return;
 
-    if (mute.reply !== message || at - mute.lastAudibleAt > MAX_SAMPLE_GAP_MS) {
+    // Each observation ends at "at". The gap stops at the window's start,
+    // and only the part after the previous window adds to the heard duration.
+    const from = Math.max(mute.lastAudibleAt, at - windowMs);
+    if (
+      mute.reply !== message ||
+      from - mute.lastAudibleAt > MAX_SAMPLE_GAP_MS
+    ) {
       mute.reply = message;
       mute.audibleMs = 0;
     }
-    // Count only the part of each audible RMS window inside the mute.
-    // Separate short acknowledgments cannot accumulate into one answer.
-    const from = Math.max(mute.lastAudibleAt, at - windowMs);
     mute.audibleMs += Math.max(0, at - from);
     mute.lastAudibleAt = at;
     mute.heardAnswer = mute.audibleMs >= MUTED_REPLY_AUDIO_MS;
@@ -592,28 +595,42 @@ export class GptTranscript {
   }
 
   private playedCaption(from: number, to: number) {
-    let hasStart = false;
+    let start: 'audible' | 'leading' | undefined;
+    let heardMs = 0;
     for (const span of this.playback) {
       const previousEnd = span.previousAudibleEnd;
       if (
         previousEnd === undefined ||
         span.from - previousEnd > CAPTION_QUIET_BRIDGE_MS
+      ) {
+        start = undefined;
+        heardMs = 0;
+      }
+      if (from === to) {
+        if (span.from <= from && from <= span.to) return span.message;
+        continue;
+      }
+      if (span.from >= to || span.to <= from) continue;
+
+      // A phrase can lead the next audible burst after measured quiet. In
+      // that case at least half of the phrase must be backed by playback.
+      if (span.from <= from) start = 'audible';
+      else if (
+        !start &&
+        previousEnd !== undefined &&
+        from >= previousEnd &&
+        span.from - from <= DECODED_EDGE_SLACK_MS
       )
-        hasStart = false;
-      const overlaps =
-        from === to
-          ? span.from <= from && from <= span.to
-          : span.from < to && from < span.to;
-      if (!overlaps) continue;
-      // The first burst sets the clock offset. After measured quiet the
-      // next words can lead their burst slightly. Require at least half of
-      // the caption to overlap the audio and never borrow an earlier onset.
-      const lead =
-        previousEnd !== undefined && from >= previousEnd
-          ? Math.min(DECODED_EDGE_SLACK_MS, (to - from) / 2)
-          : 0;
-      if (span.from <= from + lead) hasStart = true;
-      if (hasStart && span.to >= to) return span.message;
+        start = 'leading';
+      if (!start) continue;
+
+      if (start === 'leading') {
+        // Clip to the caption and count overlapping RMS windows only once.
+        const left = Math.max(from, span.from, previousEnd ?? from);
+        heardMs += Math.max(0, Math.min(to, span.to) - left);
+      }
+      if (span.to >= to && (start === 'audible' || heardMs * 2 >= to - from))
+        return span.message;
     }
   }
 
