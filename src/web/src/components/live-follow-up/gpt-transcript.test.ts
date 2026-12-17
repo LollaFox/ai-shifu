@@ -106,22 +106,74 @@ describe('GPT spoken transcript', () => {
     expect(show.mock.lastCall?.[0]).toEqual(reply);
   });
 
-  it('recovers the delayed reply when a stale caption arrives during playback', () => {
-    const { transcript, show, save, caption } = conversation();
-    caption('input', 'How?', 0, 250);
-    transcript.sample(2900, true, 85);
-    caption('output', 'Unheard.', 1200, 3100);
-    transcript.sample(3300, true, 85);
-    transcript.sample(3320, false, 85);
-    caption('output', 'Here.', 1800, 3450);
-    transcript.flush(3500);
-    const reply = expect.objectContaining({
-      userTranscript: 'How?',
-      playedAnswerTranscript: 'Here.',
-    });
-    expect(save).toHaveBeenCalledTimes(1);
-    expect(save).toHaveBeenCalledWith(reply);
-    expect(show.mock.lastCall?.[0]).toEqual(reply);
+  it.each([
+    [3100, 3450],
+    [3100, 3250],
+    [3400, 3450],
+    [3100, 3850],
+  ])(
+    'recovers the reply when stale and matching captions arrive at %i and %i ms',
+    (staleAt, replyAt) => {
+      const { transcript, show, save, caption } = conversation();
+      caption('input', 'How?', 0, 250);
+      transcript.sample(2900, true, 85);
+      const stale = () => caption('output', 'Unheard.', 1200, staleAt);
+      const heard = () => caption('output', 'Here.', 1800, replyAt);
+      if (staleAt < 3320) stale();
+      if (replyAt < 3320) heard();
+      transcript.sample(3300, true, 85);
+      transcript.sample(3320, false, 85);
+      if (staleAt >= 3320) stale();
+      if (replyAt >= 3320) heard();
+      transcript.flush(4000);
+      const reply = expect.objectContaining({
+        userTranscript: 'How?',
+        playedAnswerTranscript: 'Here.',
+      });
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(save).toHaveBeenCalledWith(reply);
+      expect(show.mock.lastCall?.[0]).toEqual(reply);
+    },
+  );
+
+  it.each(['before', 'after'])(
+    'matches words to separate audible intervals when captions arrive %s the second interval',
+    timing => {
+      const { transcript, show, save, caption } = conversation();
+      caption('input', 'Count to two', 0, 250);
+      transcript.sample(2900, true, 85);
+      if (timing === 'before') caption('output', 'One', 1200, 3100);
+      transcript.sample(3300, true, 85);
+      transcript.sample(3320, false, 85);
+      if (timing === 'before') caption('output', ' two', 1800, 3450);
+      transcript.sample(3500, true, 85);
+      transcript.sample(3750, true, 85);
+      transcript.sample(3770, false, 85);
+      if (timing === 'after') {
+        caption('output', ' two', 1800, 3800);
+        caption('output', 'One', 1200, 3850);
+      }
+      expect(show.mock.lastCall?.[0].playedAnswerTranscript).toBe('One two');
+      transcript.flush(4000);
+      expect(save.mock.lastCall?.[0].playedAnswerTranscript).toBe('One two');
+    },
+  );
+
+  it('keeps only the first of two contiguous reordered words at an interruption', () => {
+    const { transcript, save, caption } = conversation();
+    caption('input', 'Count to two', 0, 250);
+    transcript.sample(2660, true, 85);
+    caption('output', ' two', 1600, 2850);
+    transcript.sample(2870, true, 85);
+    transcript.interrupt(2890);
+    caption('output', 'One', 1400, 2900);
+    transcript.flush(3100);
+    expect(save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        playedAnswerTranscript: 'One',
+        interrupted: true,
+      }),
+    );
   });
 
   it('keeps the interrupted reply when a disconnected caption arrives after the cut', () => {
