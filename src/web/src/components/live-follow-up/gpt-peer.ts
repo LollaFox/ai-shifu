@@ -37,6 +37,7 @@ export class GptPeer {
   private blocked = false;
 
   private speaking = false;
+  private lastSpeechAt?: number;
   private resumedAt = 0;
   private waitingForSpeech = false;
   private discardFrom = Infinity;
@@ -102,7 +103,7 @@ export class GptPeer {
           ))
       )
         return;
-      this.transcript.caption(event);
+      this.transcript.caption(event, this.elapsed(), this.lastSpeechAt);
     };
   }
 
@@ -134,7 +135,8 @@ export class GptPeer {
     this.frame = requestAnimationFrame(this.sample);
     const input = this.mic?.enabled ? (this.learner?.read() ?? 0) : 0;
     const output = this.teacher?.read() ?? 0;
-    const now = this.elapsed();
+    const local = this.elapsed();
+    const now = this.transcript.mediaTime(local);
     // Detect a new local utterance without waiting for a remote caption.
     // Continuous learner speech must still allow a spoken acknowledgment.
     // Use the higher threshold for onset and the lower for release. A soft
@@ -142,6 +144,7 @@ export class GptPeer {
     const speaking = input > (this.speaking ? 0.015 : 0.025);
     if (speaking && !this.speaking && this.audible) this.silence(now);
     this.speaking = speaking;
+    if (speaking) this.lastSpeechAt = local;
     // Wait for an actual break in the incoming signal. Never resume a
     // discarded answer merely because a delay elapsed.
     if (speaking) this.waitingForSpeech = false;
@@ -160,7 +163,7 @@ export class GptPeer {
     }
     this.audible =
       !this.blocked && output > 0.004 && this.context.state === 'running';
-    this.transcript.sample(now, this.audible, this.teacher?.windowMs ?? 0);
+    this.transcript.sample(local, this.audible, this.teacher?.windowMs ?? 0);
     this.level = Math.min(1, Math.max(input, this.audible ? output : 0) * 5);
   };
 
@@ -214,7 +217,7 @@ export class GptPeer {
   }
   activate() {
     if (!this.mic || this.closed) return;
-    if (this.paused) this.resumedAt = this.elapsed();
+    if (this.paused) this.resumedAt = this.transcript.mediaTime(this.elapsed());
     this.paused = false;
     this.mic.enabled = true;
     this.sample();
@@ -234,16 +237,17 @@ export class GptPeer {
     this.learner = undefined;
     this.level = 0;
     this.speaking = false;
+    this.lastSpeechAt = undefined;
     this.audible = false;
   }
   pause() {
     this.paused = true;
     this.waitingForSpeech = true;
-    this.discardFrom = this.elapsed();
+    this.discardFrom = this.transcript.mediaTime(this.elapsed());
     this.discarded = [];
     this.blocked = true;
     this.release();
-    this.transcript.flush(this.elapsed());
+    this.transcript.flush(this.transcript.mediaTime(this.elapsed()));
   }
   close() {
     if (this.closed) return;
@@ -261,6 +265,6 @@ export class GptPeer {
     this.rtc.close();
     this.decoder.srcObject = null;
     void this.context.close().catch(() => {});
-    this.transcript.flush(this.elapsed());
+    this.transcript.flush(this.transcript.mediaTime(this.elapsed()));
   }
 }
