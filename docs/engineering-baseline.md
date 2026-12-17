@@ -718,8 +718,9 @@ from ordinary application changes may first be detected by the main build.
    enable auto-merge. Main/latest publication and existing production CICD/Drone
    auto-deployment remain independent effects of that merge.
 3. `draft-release.yml` freezes the exact main push SHA, not moving main or
-   checkout HEAD. Unchanged versions and an initial missing baseline skip;
-   decreases, malformed versions, forced/deleted pushes and inconsistent source
+   checkout HEAD. Draft preparation skips unchanged versions, an initial missing
+   baseline and pushes whose final commit inherits an earlier version bump.
+   Decreases, malformed versions, forced/deleted pushes and inconsistent source
    versions fail closed. The source must introduce the version increase and be
    the exact merge commit of a release PR into this repository's main.
 4. Automation verifies the npm/lock/engine versions and pinned Compose tags,

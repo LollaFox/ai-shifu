@@ -178,6 +178,37 @@ class ReleaseFixture(unittest.TestCase):
         }
         assert self.git("rev-parse", "HEAD") == newer
 
+    def test_detect_skips_a_version_inherited_from_an_earlier_commit(self) -> None:
+        self.candidate()
+        self.write("README.md", "Keyboard controls\n")
+        source = self.commit("fix: start voice chat from the keyboard")
+        self.git("update-ref", "refs/remotes/origin/main", source)
+        event = json.loads(self.event(source).read_text())
+        with chdir(self.repo), mock.patch.object(release, "github") as github:
+            result = release.detect(source, event)
+            assert result["create_draft"] == "false", result
+            assert result["commit"] == source
+            with self.assertRaisesRegex(ValueError, "requires a main version increase"):
+                release.create_draft(source, event, "fixture/product", "Notes")
+            github.assert_not_called()
+
+    def test_detect_accepts_a_version_increase_at_the_end_of_a_batch(self) -> None:
+        self.write("README.md", "Keyboard controls\n")
+        self.commit("fix: start voice chat from the keyboard")
+        source = self.candidate()
+        event = json.loads(self.event(source).read_text())
+        with chdir(self.repo):
+            result = release.detect(source, event)
+        assert result["create_draft"] == "true"
+        assert result["commit"] == source
+
+    def test_detect_rejects_a_decrease_hidden_by_an_earlier_increase(self) -> None:
+        self.candidate("3.0.2")
+        source = self.candidate("3.0.1")
+        event = json.loads(self.event(source).read_text())
+        with chdir(self.repo), self.assertRaisesRegex(ValueError, "decrease"):
+            release.detect(source, event)
+
     def test_detect_skips_unchanged_and_missing_initial_baselines(self) -> None:
         for before in (self.base, "0" * 40):
             with self.subTest(before=before):

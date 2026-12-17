@@ -201,9 +201,20 @@ def detect(source: str, event: dict) -> dict[str, str]:
     if version_tuple(version) < version_tuple(previous):
         message = "The release version must increase, not decrease"
         raise ValueError(message)
-    if version != previous:
-        validate_versions(source, version)
-    values["create_draft"] = str(version != previous).lower()
+    if version == previous:
+        return values
+    validate_versions(source, version)
+    # A push can bring in an earlier release followed by unrelated commits.
+    parent_version = version_at(git("rev-parse", f"{source}^1"))
+    if version == parent_version:
+        print(
+            f"Skipping draft: the push tip inherited version {version} from its parent"
+        )
+        return values
+    if version_tuple(version) < version_tuple(parent_version):
+        message = "The push tip must not decrease the release version"
+        raise ValueError(message)
+    values["create_draft"] = "true"
     return values
 
 

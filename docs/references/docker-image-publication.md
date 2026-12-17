@@ -102,8 +102,10 @@ production CICD/Drone configuration. It freezes the event SHA and compares the
 primary Web version at `before` and `after`. No change or an initial absent
 baseline skips. Invalid/decreasing versions, forced pushes, inconsistent npm /
 engine / Compose versions, or missing exact merged-release-PR provenance fail.
-The source must itself introduce the version increase; a batched push ending in
-a later non-version commit is not silently substituted for the merge source.
+If a push includes a version increase but its final commit inherits that version
+from its first parent, detection logs the skip before generating notes. It
+creates no tag or draft and never substitutes an earlier commit. A version
+increase in the final commit still requires the exact merged release PR.
 
 The provenance guard requires a merged same-repository release branch targeting
 main, an exact `merge_commit_sha`, no recorded `auto_merge`, and a non-bot merger.
