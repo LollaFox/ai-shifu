@@ -83,8 +83,7 @@ export function useFollowUpDictation({
     value,
   ]);
 
-  // The recording bar temporarily unmounts the textarea. Restore its range
-  // without focusing it or opening the mobile keyboard on discard.
+  // Restore the selection without focusing the field or opening a mobile keyboard.
   const selection = useRef<{ value: string; from: number; to: number } | null>(
     null,
   );

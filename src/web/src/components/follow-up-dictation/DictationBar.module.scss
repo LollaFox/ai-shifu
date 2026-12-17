@@ -2,80 +2,115 @@
 .discard,
 .stop,
 .send {
-  flex: none;
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
+  flex: none;
+  width: 32px;
+  height: 32px;
   border-radius: 50%;
+
   &:focus-visible {
     outline: 2px solid var(--primary);
-    outline-offset: 2px;
+    outline-offset: -2px;
   }
+
   &:disabled {
     opacity: 0.5;
   }
 }
+
 .mic {
   align-self: flex-end;
-  margin-block: 9px;
   color: #334155;
+
   &:enabled:hover {
-    background: #f1f5f9;
-  }
-  @media (max-width: 760px) {
-    margin-block: 6px;
+    background-color: #f1f5f9;
   }
 }
-.bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  background: #fff;
-  color: #0a0a0a;
-  border: 1px solid #e5e5e5;
-  border-radius: 28px;
-  padding: 9px 10px;
-  box-shadow: 0 1px 2px rgb(0 0 0 / 5%);
-  &:focus-within {
+
+.frame {
+  position: relative;
+
+  // Keep the input border and the space occupied by wrapped text and images.
+  // Only the controls inside the frame and the standalone text mic disappear.
+  > [aria-hidden='true'] {
+    pointer-events: none;
+
+    > :first-child > *,
+    > .mic {
+      visibility: hidden;
+    }
+  }
+
+  &:focus-within > [aria-hidden='true'] > :first-child {
     border-color: var(--primary);
   }
-  @media (max-width: 760px) {
-    padding: 6px 8px;
+}
+
+.textInput {
+  > :global(.input-container) {
+    border-radius: 28px;
+  }
+
+  textarea {
+    line-height: 20px;
+    padding-inline-end: 40px !important;
+  }
+
+  > .mic {
+    position: absolute;
+    inset-inline-end: 39px;
+    inset-block-end: 1px;
   }
 }
+
+// Match the original 32px upload, mic and send slots including their margins.
+.bar {
+  position: absolute;
+  inset-inline: 1px;
+  inset-block-end: 1px;
+  display: flex;
+  align-items: center;
+  padding-inline: 4px 3px;
+  color: #0a0a0a;
+
+  button {
+    border: 4px solid transparent;
+    background-clip: padding-box;
+  }
+}
+
 .discard {
-  border: 1.5px solid currentColor;
+  box-shadow: inset 0 0 0 1.5px currentColor;
   color: #475569;
-  background: transparent;
+  background-color: transparent;
+
   &:hover {
-    background: #f1f5f9;
+    background-color: #f1f5f9;
   }
 }
+
 .wave {
   flex: 1;
   min-width: 0;
-  height: 32px;
+  height: 24px;
+  margin-inline: 6px;
 }
+
 .stop {
-  background: #f1f5f9;
+  background-color: #f1f5f9;
+
   &:hover {
-    background: #e2e8f0;
+    background-color: #e2e8f0;
   }
 }
+
 .send {
-  width: 34px;
-  height: 34px;
-  margin-inline-start: 2px;
-  background: var(--primary);
+  margin-inline-start: 3px;
+  background-color: var(--primary);
   color: white;
-  @media (max-width: 760px) {
-    width: 32px;
-    height: 32px;
-    margin-inline-start: 0;
-  }
+
   &:enabled:hover {
-    background: color-mix(in srgb, var(--primary), black 12%);
+    background-color: color-mix(in srgb, var(--primary), black 12%);
   }
 }

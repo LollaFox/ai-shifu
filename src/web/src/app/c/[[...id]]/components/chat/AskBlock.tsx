@@ -47,7 +47,7 @@ import { LearnerImagePreview } from '@/components/chat/LearnerImagePreview';
 import { useEnvStore } from '@/store/env-store';
 import {
   DictateButton,
-  DictationBar,
+  DictationFrame,
 } from '@/components/follow-up-dictation/DictationBar';
 import { useFollowUpDictation } from '@/components/follow-up-dictation/use-follow-up-dictation';
 import { useLiveReadinessAnalytics } from '@/components/live-follow-up/use-live-readiness-analytics';
@@ -959,18 +959,12 @@ export default function AskBlock({
         ref={inputWrapperRef}
         onKeyDownCapture={isLive ? undefined : handleInputKeyDownCapture}
       >
-        <div
+        <DictationFrame
           dir={isRtlLocale(hostLanguage) ? 'rtl' : 'ltr'}
-          className={cn(
-            !isLive &&
-              dictateButton &&
-              dictation.phase === 'idle' &&
-              styles.dictationInput,
-          )}
+          dictation={dictation}
+          textInput={!isLive && canDictate}
         >
-          {dictation.phase !== 'idle' ? (
-            <DictationBar dictation={dictation} />
-          ) : isLive && liveVoice ? (
+          {isLive && liveVoice ? (
             <LiveVoiceFollowUpInput
               controller={liveVoice}
               target={liveTarget}
@@ -1008,7 +1002,7 @@ export default function AskBlock({
               {dictateButton}
             </>
           )}
-        </div>
+        </DictationFrame>
         {isLive && liveVoice ? (
           <LiveVoiceFollowUpControls
             controller={liveVoice}

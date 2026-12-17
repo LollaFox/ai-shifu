@@ -1,4 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { ArrowUp, Loader2, Mic, Square, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { useFollowUpDictation } from './use-follow-up-dictation';
@@ -77,7 +83,36 @@ function InputWaveform({ levels }: { levels: RefObject<number[]> }) {
   );
 }
 
-export function DictationBar({ dictation }: { dictation: Dictation }) {
+/** Let the original composer size the frame, including wraps and attachments. */
+export function DictationFrame({
+  children,
+  textInput,
+  dictation,
+  dir,
+}: {
+  children: ReactNode;
+  textInput: boolean;
+  dictation: Dictation;
+  dir: 'rtl' | 'ltr';
+}) {
+  const active = dictation.phase !== 'idle';
+  return (
+    <div
+      className={styles.frame}
+      dir={dir}
+    >
+      <div
+        className={textInput ? styles.textInput : undefined}
+        aria-hidden={active || undefined}
+      >
+        {children}
+      </div>
+      {active && <DictationBar dictation={dictation} />}
+    </div>
+  );
+}
+
+function DictationBar({ dictation }: { dictation: Dictation }) {
   const { t } = useTranslation();
   const { phase, cancel, finish, levels } = dictation;
   const recording = phase === 'recording';

@@ -23,6 +23,12 @@ own the microphone at a time.
 | Transcribing | Show progress and keep X available to discard | Hide Stop | Disable Send |
 | Voice Chat | Existing conversation controls | Filled mic mutes the learner. Crossed mic unmutes | X ends the conversation |
 
+Text and Live lessons use the same rounded 34px single-line frame. The frame
+keeps its current size through microphone setup, recording and transcription,
+including when a draft wraps or contains images. The discard button takes
+the upload position, Stop takes the microphone position and Send stays on
+the right in left-to-right layouts.
+
 The waveform responds only to the learner's microphone. A pause leaves the
 recording open. The outlined X on the left discards the recording and restores
 the draft and cursor selection. During transcription, X cancels delivery of

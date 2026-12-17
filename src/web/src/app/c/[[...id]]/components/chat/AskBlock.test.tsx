@@ -879,15 +879,16 @@ describe('AskBlock', () => {
       await speak();
       input(new Int16Array(32000).buffer);
       expect(screen.queryByRole('textbox')).toBeNull();
+      expect(field).toBeInTheDocument();
       expect(screen.queryByText(/\d:\d\d/)).toBeNull();
       expect(mockTranscribe).not.toHaveBeenCalled();
       expect(results()).toEqual([
         ['learner_follow_up_dictation_attempt', { mode: 'text' }],
       ]);
       fireEvent.click(screen.getByLabelText(stop));
-      expect(await screen.findByLabelText('ask-input')).toHaveValue(
-        'Why does ice float? here',
-      );
+      expect(
+        await screen.findByRole('textbox', { name: 'ask-input' }),
+      ).toHaveValue('Why does ice float? here');
       expect(mockGetRunMessage).not.toHaveBeenCalled();
       expect(micStop).toHaveBeenCalled();
       expect(mockTranscribe).toHaveBeenCalledTimes(1);
@@ -940,9 +941,14 @@ describe('AskBlock', () => {
           liveVoice={live}
         />,
       );
+      const field = screen.getByRole('textbox');
       await speak();
+      expect(field).toBeInTheDocument();
+      expect(screen.queryByRole('textbox')).toBeNull();
       expect(
-        screen.queryByLabelText('module.chat.liveVoiceStartMicrophone'),
+        screen.queryByRole('button', {
+          name: 'module.chat.liveVoiceStartMicrophone',
+        }),
       ).toBeNull();
       fireEvent.click(screen.getByLabelText(send));
       await waitFor(() =>
@@ -1164,9 +1170,9 @@ describe('AskBlock', () => {
       render(<AskBlock {...props} />);
       await speak();
       act(() => input(new Int16Array(119 * 16000).buffer));
-      expect(await screen.findByLabelText('ask-input')).toHaveValue(
-        'ice float?',
-      );
+      expect(
+        await screen.findByRole('textbox', { name: 'ask-input' }),
+      ).toHaveValue('ice float?');
       expect(mockTranscribe).toHaveBeenCalledTimes(1);
       expect(mockGetRunMessage).not.toHaveBeenCalled();
     });
