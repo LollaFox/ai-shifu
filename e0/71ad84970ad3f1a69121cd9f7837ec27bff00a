@@ -1,0 +1,56 @@
+src/web/src/components/legals/EnPrivacy.mdx
+  s_20109493b49de9::t_d0fc90371352ef 15
+src/api/flaskr/route/config.py
+  s_20109493b49de9::t_d0fc90371352ef 7
+  s_20109493b49de9::t_55b225dd184481 5,229
+src/api/flaskr/common/config.py
+  s_20109493b49de9::t_55b225dd184481 27-28,633-641,774,782-783
+docs/design-docs/index.md
+  s_20109493b49de9::t_26231bf937a324 32
+src/api/tests/service/learn/test_follow_up_dictation.py
+  s_20109493b49de9::t_9978c2b111f201 3,424-426,437-465,474-519,521-522,524-538,553
+  s_20109493b49de9::t_55b225dd184481 15,68,73,212,411,413,415,419,421,423
+  s_20109493b49de9::t_70575df0ebc65f 111-113,466-473
+  s_20109493b49de9::t_d0fc90371352ef 34-43,46,117,427-436,520,523,539-552
+src/api/flaskr/service/learn/live_follow_up_routes.py
+  s_20109493b49de9::t_d0fc90371352ef 23
+  s_20109493b49de9::t_55b225dd184481 19,792-793,842
+docs/design-docs/learner-follow-up-dictation.md
+  s_20109493b49de9::t_41e9375a78bf58 5,105-124,138-152,163
+src/web/src/components/legals/ZhCnPrivacy.mdx
+  s_20109493b49de9::t_d0fc90371352ef 15
+docs/generated/doc-inventory.md
+  s_20109493b49de9::t_26231bf937a324 38
+  s_20109493b49de9::t_ee0f640a7cb11a 262
+src/api/flaskr/service/learn/follow_up_dictation.py
+  s_20109493b49de9::t_70575df0ebc65f 45-47
+  s_20109493b49de9::t_55b225dd184481 11,18,63,65-66
+docs/exec-plans/completed/qwen-dictation.md
+  s_20109493b49de9::t_26231bf937a324 1-62
+docker/.env.example.full
+  s_20109493b49de9::t_5adedc522564f4 788-791,812,817
+src/api/flaskr/api/dictation.py
+  s_20109493b49de9::t_70575df0ebc65f 11,32-34,40-42
+  s_20109493b49de9::t_d0fc90371352ef 21,44-45
+  s_20109493b49de9::t_55b225dd184481 1-10,12-20,22-31,35-39,43,46-72
+docs/exec-plans/index.md
+  s_20109493b49de9::t_cb34c1181d3d7b 228
+src/api/tests/service/billing/test_runtime_config_billing.py
+  s_20109493b49de9::t_b03b5e52fd7336 882-903
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e071ad84970ad3f1a69121cd9f7837ec27bff00a",
+  "prompts": {},
+  "sessions": {
+    "s_20109493b49de9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29232-548c-7483-9eb1-c8a140419ea7",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Ruchen Yang <86947711+LollaFox@users.noreply.github.com>"
+    }
+  }
+}
