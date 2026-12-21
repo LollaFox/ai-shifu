@@ -1,0 +1,127 @@
+src/api/flaskr/service/learn/learn_funcs.py
+  s_20109493b49de9::t_9da5e602c7ad28 14,291-292
+src/api/flaskr/service/shifu/route.py
+  s_20109493b49de9::t_9da5e602c7ad28 787-789,867-869,912
+src/api/flaskr/common/config.py
+  s_20109493b49de9::t_84078137cb1d52 774,782,785
+src/i18n/es-ES/modules/shifu-setting.json
+  s_20109493b49de9::t_b2dac75eaa1090 121-125
+src/i18n/zh-CN/modules/shifu-setting.json
+  s_20109493b49de9::t_b2dac75eaa1090 121-125
+src/api/flaskr/service/shifu/shifu_import_export_funcs.py
+  s_20109493b49de9::t_9da5e602c7ad28 8,140,228-230,255-256,296,333
+src/i18n/en-US/modules/shifu-setting.json
+  s_20109493b49de9::t_b2dac75eaa1090 121-125
+docs/product-specs/web-umami-contract-remediation.md
+  s_20109493b49de9::t_2a04bba068576e 136-142,295
+src/web/src/api/course.ts
+  s_20109493b49de9::t_618ea734838c24 99-101
+src/web/src/api/learning.ts
+  s_20109493b49de9::t_86c3e55b23dc38 185
+src/web/src/app/c/[[...id]]/components/chat/LessonConversation.tsx
+  s_20109493b49de9::t_86c3e55b23dc38 2,484,1454,2024-2027
+  s_20109493b49de9::t_4f4cbc88398fb0 2028
+docs/design-docs/learner-follow-up-dictation.md
+  s_20109493b49de9::t_7c4e376c81b1b0 110,127-140
+src/api/flaskr/service/shifu/models.py
+  s_20109493b49de9::t_f54e7157df9115 226-232,345,379,663-669
+src/web/src/app/c/[[...id]]/components/chat/use-lesson-conversation.tsx
+  s_20109493b49de9::t_7c4e376c81b1b0 1689-1692
+  s_20109493b49de9::t_86c3e55b23dc38 340-341,1687-1688,1693-1694,2889-2892
+src/i18n/fr-FR/modules/shifu-setting.json
+  s_20109493b49de9::t_b2dac75eaa1090 121-125
+src/api/migrations/versions/98954a1483d0_store_course_dictation_model.py
+  s_20109493b49de9::t_77b8f69bcef816 1-46
+src/api/flaskr/service/learn/learn_dtos.py
+  s_20109493b49de9::t_9da5e602c7ad28 198-200,219,229,244,1113
+  s_20109493b49de9::t_74a1ea130ed84e 1110-1112,1127,1136,1158-1159
+src/i18n/ur-PK/modules/shifu-setting.json
+  s_20109493b49de9::t_b2dac75eaa1090 121-125
+src/web/src/components/follow-up-dictation/dictation-availability.tsx
+  s_20109493b49de9::t_86c3e55b23dc38 1-27
+src/web/src/components/shifu-setting/ShifuSetting.analytics.test.tsx
+  s_20109493b49de9::t_b2dac75eaa1090 265-341,349,354
+  s_20109493b49de9::t_2025844f35f6fa 259-264,342-348,350-353
+src/api/flaskr/service/shifu/dtos.py
+  s_20109493b49de9::t_9da5e602c7ad28 183-191,244-246,275-277,316-318
+src/web/src/components/shifu-setting/ShifuSetting.tsx
+  s_20109493b49de9::t_267b3ca5252d87 76-77,129,255,262-263,276,281,1233,1244-1246,1302,1339-1342,1360-1361,1424-1426,1490-1494,1496,1796-1798,2270-2273,2278-2280
+  s_20109493b49de9::t_cd64b7f7e931e4 264-268,1234-1235,1303-1304,2274-2277
+  s_20109493b49de9::t_a02c485ea4333b 2281
+src/api/flaskr/service/shifu/shifu_publish_funcs.py
+  s_20109493b49de9::t_9da5e602c7ad28 174
+src/i18n/ar-SA/modules/shifu-setting.json
+  s_20109493b49de9::t_b2dac75eaa1090 121-125
+src/api/tests/service/learn/test_follow_up_dictation.py
+  s_20109493b49de9::t_df424bdca1a58b 505-509
+  s_20109493b49de9::t_7c4e376c81b1b0 13,52,496-504,510-559
+  s_20109493b49de9::t_ccae3b90b93363 560-561
+src/web/src/app/c/[[...id]]/components/chat/use-lesson-conversation.test.tsx
+  s_20109493b49de9::t_86c3e55b23dc38 5115,5130,5145
+docker/.env.example.full
+  s_20109493b49de9::t_84078137cb1d52 812,817
+src/web/src/components/shifu-setting/shifu-setting-analytics.ts
+  s_20109493b49de9::t_267b3ca5252d87 11,31,43-45
+src/web/src/app/c/[[...id]]/components/chat/AskBlock.test.tsx
+  s_20109493b49de9::t_86c3e55b23dc38 14,875-885
+  s_20109493b49de9::t_31fc7327c99a8a 886
+src/web/src/types/shifu.ts
+  s_20109493b49de9::t_267b3ca5252d87 24-30
+src/web/src/types/i18n-keys.d.ts
+  s_20109493b49de9::t_40e9ba2a9ad3a5 3672-3676
+src/api/flaskr/service/shifu/shifu_draft_funcs.py
+  s_20109493b49de9::t_9da5e602c7ad28 17,223-224,265-269,494,514,548-550
+  s_20109493b49de9::t_09c134853c3648 551-554,706,749-750
+src/web/src/components/shifu-setting/DictationModelSelect.tsx
+  s_20109493b49de9::t_267b3ca5252d87 1-36,38-39,44-45,50-56,62-70,76-78,83-90
+  s_20109493b49de9::t_b2dac75eaa1090 37,75
+  s_20109493b49de9::t_cd64b7f7e931e4 40-43,46-49,57-61,71-74,79-82
+  s_20109493b49de9::t_9b1b889c7228cd 91
+src/web/src/app/c/[[...id]]/layout.tsx
+  s_20109493b49de9::t_86c3e55b23dc38 14,136,555,688-689
+  s_20109493b49de9::t_7c4e376c81b1b0 685-687
+src/web/src/components/follow-up-dictation/LessonAnswerDictation.test.tsx
+  s_20109493b49de9::t_86c3e55b23dc38 10,314-324
+  s_20109493b49de9::t_1cee9adeb06e85 325
+src/api/flaskr/service/learn/live_follow_up_routes.py
+  s_20109493b49de9::t_9da5e602c7ad28 826-828
+src/web/src/api/course.test.ts
+  s_20109493b49de9::t_7c4e376c81b1b0 35-43
+  s_20109493b49de9::t_86c3e55b23dc38 44
+src/i18n/de-DE/modules/shifu-setting.json
+  s_20109493b49de9::t_b2dac75eaa1090 121-125
+src/web/src/app/c/[[...id]]/components/chat/AskBlock.tsx
+  s_20109493b49de9::t_86c3e55b23dc38 47,904
+src/web/src/components/follow-up-dictation/LessonAnswerDictation.tsx
+  s_20109493b49de9::t_86c3e55b23dc38 4,23
+src/api/flaskr/api/dictation.py
+  s_20109493b49de9::t_2a04bba068576e 1,17,20-31,36-37
+src/web/src/app/c/[[...id]]/components/chat/use-lesson-conversation.types.ts
+  s_20109493b49de9::t_86c3e55b23dc38 83
+src/i18n/th-TH/modules/shifu-setting.json
+  s_20109493b49de9::t_b2dac75eaa1090 121-125
+src/api/flaskr/service/learn/elements/run_adapter.py
+  s_20109493b49de9::t_01f8115ab2bc85 8,57,61,233-249,384
+src/api/tests/service/learn/test_draft_classroom_history.py
+  s_20109493b49de9::t_ebf922c3c94666 344-367
+src/api/tests/service/shifu/test_import_export_integrity.py
+  s_20109493b49de9::t_c1e2b86d02882d 119-121,155
+src/api/tests/service/shifu/test_shifu_draft_info.py
+  s_20109493b49de9::t_726355f82189b4 1049-1126
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3b60d54026780bd3b04880ba95638de9bfa1e9f4",
+  "prompts": {},
+  "sessions": {
+    "s_20109493b49de9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29232-548c-7483-9eb1-c8a140419ea7",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Ruchen Yang <86947711+LollaFox@users.noreply.github.com>"
+    }
+  }
+}
