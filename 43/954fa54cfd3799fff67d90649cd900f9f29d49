@@ -1,0 +1,31 @@
+src/web/src/app/c/[[...id]]/components/chat/AskBlock.test.tsx
+  s_20109493b49de9::t_61c7b72b0075b0 1224-1253,1267,1281-1282
+src/web/src/components/follow-up-dictation/LessonAnswerDictation.test.tsx
+  s_20109493b49de9::t_61c7b72b0075b0 282-312
+docs/design-docs/learner-follow-up-dictation.md
+  s_20109493b49de9::t_61c7b72b0075b0 55-59,210-212
+src/api/tests/service/learn/test_follow_up_dictation.py
+  s_20109493b49de9::t_61c7b72b0075b0 389-399,494-514,522-526,531
+src/api/flaskr/api/dictation.py
+  s_20109493b49de9::t_61c7b72b0075b0 70-77
+src/web/src/components/follow-up-dictation/use-follow-up-dictation.ts
+  s_20109493b49de9::t_61c7b72b0075b0 186,193
+src/api/flaskr/service/learn/follow_up_dictation.py
+  s_20109493b49de9::t_61c7b72b0075b0 67-68
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "43954fa54cfd3799fff67d90649cd900f9f29d49",
+  "prompts": {},
+  "sessions": {
+    "s_20109493b49de9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29232-548c-7483-9eb1-c8a140419ea7",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Ruchen Yang <86947711+LollaFox@users.noreply.github.com>"
+    }
+  }
+}
