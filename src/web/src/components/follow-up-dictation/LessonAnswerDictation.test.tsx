@@ -7,6 +7,7 @@ import {
   waitFor,
 } from '@testing-library/react';
 import { useEnvStore } from '@/store/env-store';
+import { DictationAvailability } from '@/components/follow-up-dictation/dictation-availability';
 import { LessonAnswerDictation } from './LessonAnswerDictation';
 
 const mockTrack = jest.fn();
@@ -277,6 +278,49 @@ it('hides unavailable and readonly microphones and excludes preview and uploadin
   await record();
   fireEvent.click(screen.getByLabelText(cancel));
   expect(mockTrack).not.toHaveBeenCalled();
+});
+
+it.each([stop, send])(
+  'quietly restores an answer after silence on %s',
+  async button => {
+    render(<Field />);
+    const field = screen.getByRole('textbox') as HTMLTextAreaElement;
+    field.setSelectionRange(3, 6);
+    fireEvent.click(screen.getByLabelText(mic));
+    await screen.findByLabelText(stop);
+    mockFrame(new Int16Array(16000).buffer);
+    fireEvent.click(screen.getByLabelText(button));
+    await screen.findByLabelText(mic);
+    expect(field).toHaveValue('My name');
+    expect([field.selectionStart, field.selectionEnd]).toEqual([3, 6]);
+    expect(mockStop).toHaveBeenCalled();
+    expect(mockTranscribe).not.toHaveBeenCalled();
+    expect(mockToast).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+    expect(mockTrack.mock.calls).toEqual([
+      ['learner_answer_dictation_attempt', { mode: 'read' }],
+      [
+        'learner_answer_dictation_result',
+        {
+          mode: 'read',
+          action: button === stop ? 'stop' : 'send',
+          outcome: 'cancelled',
+        },
+      ],
+    ]);
+  },
+);
+
+it('uses the pinned choice for answers when the current default is unavailable', async () => {
+  useEnvStore.setState({ followUpDictationEnabled: false });
+  render(
+    <DictationAvailability enabled={false}>
+      <DictationAvailability enabled>
+        <Field />
+      </DictationAvailability>
+    </DictationAvailability>,
+  );
+  expect(await screen.findByLabelText(mic)).toBeEnabled();
 });
 
 it('keeps typing available when an answer cannot be transcribed', async () => {

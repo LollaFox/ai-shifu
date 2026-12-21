@@ -2,7 +2,7 @@
 title: Dictation in the follow-up composer
 status: implemented
 owner_surface: shared
-last_reviewed: 2026-12-17
+last_reviewed: 2026-12-20
 canonical: true
 ---
 
@@ -52,7 +52,11 @@ The discard button takes the upload position, Stop takes the microphone
 position and Send stays on the right in left-to-right layouts.
 
 The waveform responds only to the learner's microphone. A pause leaves the
-recording open. The outlined X on the left discards the recording and restores
+recording open. Finishing with no detected speech or less than 250 ms of
+audio restores the draft quietly, even on Send. The browser skips upload
+in these cases. If background noise triggers an upload and the recognizer
+returns no words, the API returns an empty text string and the same quiet
+cancellation applies. Provider failures still show a recoverable error. The outlined X on the left discards the recording and restores
 the draft and cursor selection. During transcription, X cancels delivery of
 the result, including a pending Send. The square stops recording and returns
 editable text. The arrow waits for the complete transcript and submits it
@@ -102,11 +106,43 @@ focus to the discard button during transcription.
 
 ## Transcription and deployment
 
-Set `FOLLOW_UP_DICTATION_ENABLED=true`, `FOLLOW_UP_DICTATION_MODEL=openai/gpt-transcribe`
-and `OPENAI_API_KEY` on the API server to enable dictation. A missing key,
-an absent or unsupported model or a disabled switch hides the outline mic and
-blocks uploads. The browser receives only the capability flag. The filled
-Voice Chat microphone and its mute behavior are independent.
+The operator enables dictation with `FOLLOW_UP_DICTATION_ENABLED=true` and
+sets the default `FOLLOW_UP_DICTATION_MODEL` on the API server. For Compose, set the
+values in `docker/.env` and recreate the API container.
+
+| Model | Server settings |
+| --- | --- |
+| `openai/gpt-transcribe` | `OPENAI_API_KEY` |
+| `dashscope/qwen-audio-3.1-asr-flash` | `DASHSCOPE_API_KEY` and its Beijing `DASHSCOPE_WORKSPACE_ID` |
+
+Qwen uses the [regional key](https://www.alibabacloud.com/help/en/model-studio/base-url)
+shared with DashScope text models. Check that the key belongs to the Beijing
+workspace before enabling it. Replacing a key from another region can disrupt
+existing text requests. The speech endpoint is independent of `DASHSCOPE_API_BASE`.
+
+The [provider resolver](../../src/api/flaskr/api/dictation.py) checks local
+settings for both the microphone and the upload. A disabled switch, unknown
+model, missing key or missing or malformed Qwen workspace ID hides the
+microphone and blocks uploads before quota is used. A wrong key or workspace
+can still fail at the provider.
+
+The course creator chooses **Dictation model** in Course Settings. As with
+Text Q&A, the selector shows the active model by name and lists each
+available model once. Until the teacher makes a choice, the course inherits
+the server default. Choosing the displayed model explicitly saves it on the
+course. Editing unrelated settings leaves inheritance unchanged.
+
+The selection covers text answers and follow-up questions. It is independent
+of the teaching model, text Q&A and Voice Chat. The browser never receives
+a provider key.
+
+Preview Draft uses the draft selection. Publishing copies it to the course
+version for new attempts. A resumed lesson uses the version saved with that
+attempt. The learner interface uses the attempt's availability flag first,
+then the course flag. Older servers may provide only the runtime flag.
+An unavailable explicit selection stays visible to the teacher, hides the
+learner microphones and blocks uploads without switching providers.
+The upload route always resolves the model from the authorized lesson.
 
 The browser sends one completed recording to
 `POST /api/learn/shifu/<shifu_bid>/follow-up/<outline_bid>/transcription`.
@@ -120,11 +156,21 @@ uncached transcript. Only a submitted question or answer enters history.
 
 The [transcription service](../../src/api/flaskr/service/learn/follow_up_dictation.py)
 accepts 0.25 to 120 seconds of mono PCM16 at 16 kHz. It builds the WAV header
-on the server so the sample count determines duration. It uses the existing
-provider resolver and LiteLLM to send one WAV file to OpenAI's
-[file transcription API](https://developers.openai.com/api/docs/guides/speech-to-text)
-using `gpt-transcribe`. The provider timeout is 30 seconds with automatic
-retries disabled. Keep audio and transcripts out of analytics and request logs.
+on the server so the sample count determines duration. Both providers take
+one finished recording and return text. Sharing this flow keeps admission,
+limits and recovery consistent even though the two APIs accept different
+request formats.
+
+- OpenAI receives a WAV file via LiteLLM's
+  [transcription call](https://developers.openai.com/api/docs/guides/speech-to-text).
+- Qwen receives the WAV inline as Base64 through the
+  [Beijing speech API](https://www.alibabacloud.com/help/en/model-studio/qwen-audio-asr-http-api).
+  Read the full `output.text` from one response. No public audio URL is needed.
+
+Use each provider's default language detection. Qwen may render dialect
+speech as standard Mandarin text. Set a 30-second provider timeout. Never
+retry automatically or forward the recording to another provider. Keep audio
+and transcripts out of analytics and request logs.
 
 ### Paid request limits
 
@@ -135,7 +181,7 @@ and returns editable text. Sending that draft later requires no second upload.
 Discarding before upload costs no attempt. Cancellation after admission and
 provider failures still count. Error code `4024` indicates that either hourly
 limit was reached. The learner can type immediately or retry next hour.
-These counters apply independently of OpenAI's account limits and billing.
+These counters apply independently of the provider's account limits and billing.
 
 Use shared Redis to enforce the limits across workers. A configured Redis
 failure blocks transcription. When Redis is disabled, the in-memory counters
@@ -178,6 +224,9 @@ disabled controls, repeated clicks and Voice Chat. Both events carry only
 `mode` (`text` or `live_voice`). Results add `action` (`none`, `stop` or
 `send`) and `outcome` (`success`, `failed` or `cancelled`). Success means
 usable text, independent of whether its subsequent submission succeeds.
+Both result events count a recording with no speech, insufficient audio or
+an empty transcript as `cancelled` with its original action. Earlier versions
+counted these cases as `failed`. Compare failure rates within each version.
 No backfill. Existing submission and Live events retain their meanings.
 Tracking failures cannot affect capture or delivery. Never track audio,
 levels, text, identifiers or raw errors in these events.
