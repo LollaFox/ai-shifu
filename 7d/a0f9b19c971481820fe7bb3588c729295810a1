@@ -1,0 +1,28 @@
+docs/design-docs/learner-follow-up-dictation.md
+  s_20109493b49de9::t_73e5d15024cc31 127-137
+src/web/src/components/model-list/CourseModelSelect.tsx
+  s_20109493b49de9::t_73e5d15024cc31 12,120,125-129,137
+src/web/src/components/model-list/ModelSelectItem.tsx
+  s_20109493b49de9::t_73e5d15024cc31 1-48
+src/web/src/components/shifu-setting/DictationModelSelect.tsx
+  s_20109493b49de9::t_73e5d15024cc31 10,31,55-56,64,77,79-83,87
+src/web/src/components/shifu-setting/ShifuSetting.analytics.test.tsx
+  s_20109493b49de9::t_73e5d15024cc31 264,315-338
+  s_20109493b49de9::t_eb6db3996fb6f4 339
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7da0f9b19c971481820fe7bb3588c729295810a1",
+  "prompts": {},
+  "sessions": {
+    "s_20109493b49de9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29232-548c-7483-9eb1-c8a140419ea7",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Ruchen Yang <86947711+LollaFox@users.noreply.github.com>"
+    }
+  }
+}
