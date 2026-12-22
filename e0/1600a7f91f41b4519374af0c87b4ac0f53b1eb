@@ -1,0 +1,100 @@
+src/i18n/es-ES/modules/shifu-setting.json
+  s_4bbc3bd4ef9e65::t_a2b3d68e50f381 121-125
+src/i18n/ur-PK/modules/shifu-setting.json
+  s_4bbc3bd4ef9e65::t_a2b3d68e50f381 121-125
+src/web/src/components/shifu-setting/ShifuSetting.tsx
+  s_4bbc3bd4ef9e65::t_748b89df24b4b6 1564
+  s_4bbc3bd4ef9e65::t_ac7d48ef784a3f 272-273,282-283,286-291,293-298,1278-1279,1281-1282,1351-1352,1354-1355,1413-1416,1480-1491,1857-1862,2281-2284,2291-2295,2305-2308,2315-2323
+  s_4bbc3bd4ef9e65::t_3556324381a09c 75-77,149-150,173-178,270-271,274-281,284-285,292,315-325,374-381,1277,1280,1297-1302,1350,1353,1391-1398,1412,1459,1557,1563,2278-2280,2285-2290,2296-2304,2309-2314,2324-2328
+  s_4bbc3bd4ef9e65::t_b3db7bf86feff5 2329
+src/api/flaskr/service/shifu/shifu_draft_funcs.py
+  s_4bbc3bd4ef9e65::t_ba714d01511394 16-17,24,227-229,275-278,491-492,524-525,544-550,706-707,751-754
+src/web/src/components/model-list/CourseModelSelect.tsx
+  s_4bbc3bd4ef9e65::t_3556324381a09c 37-40,45,49,69,71,76,97-101,105,110-111,127-131,155,164,171
+src/i18n/de-DE/modules/shifu-setting.json
+  s_4bbc3bd4ef9e65::t_a2b3d68e50f381 121-125
+src/i18n/th-TH/modules/shifu-setting.json
+  s_4bbc3bd4ef9e65::t_a2b3d68e50f381 121-125
+src/api/flaskr/service/shifu/models.py
+  s_4bbc3bd4ef9e65::t_e40643cbefe1fe 9,233,238-240,245-246,351-352,386-387,674,679-681,686-687
+  s_4bbc3bd4ef9e65::t_ba714d01511394 234-237,241-244,675-678,682-685
+src/api/migrations/versions/85f01d003eae_join_prototype_and_upstream_course_.py
+  s_4bbc3bd4ef9e65::t_7978078922dbb8 16-21
+  s_4bbc3bd4ef9e65::t_adb55be7e9b5d5 1-15
+src/api/flaskr/service/shifu/dtos.py
+  s_4bbc3bd4ef9e65::t_5dc97701a82f4d 195-197,203-204
+  s_4bbc3bd4ef9e65::t_e40643cbefe1fe 198,202,205,247-250,287-290,329-332
+  s_4bbc3bd4ef9e65::t_ba714d01511394 199-201
+src/api/tests/service/shifu/test_outline_content_revisions.py
+  s_4bbc3bd4ef9e65::t_7978078922dbb8 512
+  s_4bbc3bd4ef9e65::t_1958d849590536 496-511,513-577
+src/api/flaskr/service/shifu/route.py
+  s_4bbc3bd4ef9e65::t_ba714d01511394 790-795,922-923
+docs/product-specs/web-umami-contract-remediation.md
+  s_4bbc3bd4ef9e65::t_3141061c027896 150-159,298
+src/web/src/components/shifu-setting/shifu-setting-analytics.ts
+  s_4bbc3bd4ef9e65::t_3556324381a09c 15,35,49-53
+src/api/tests/service/shifu/test_shifu_public_urls.py
+  s_4bbc3bd4ef9e65::t_1fd2db4a962bd7 12,58-59,104,107
+  s_4bbc3bd4ef9e65::t_0f6d6fb6e2ff00 108
+src/api/flaskr/service/shifu/shifu_publish_funcs.py
+  s_4bbc3bd4ef9e65::t_ba714d01511394 175-176
+src/i18n/zh-CN/modules/shifu-setting.json
+  s_4bbc3bd4ef9e65::t_a2b3d68e50f381 121-125
+src/web/src/types/i18n-keys.d.ts
+  s_4bbc3bd4ef9e65::t_ac7d48ef784a3f 3661-3663
+src/web/e2e/responsive-admin-controls.spec.ts
+  s_4bbc3bd4ef9e65::t_3556324381a09c 617
+  s_4bbc3bd4ef9e65::t_3141061c027896 651,658-761
+  s_4bbc3bd4ef9e65::t_ac7d48ef784a3f 1-14,125,545-612,642-644
+  s_4bbc3bd4ef9e65::t_ea3560f373790f 613-616,618-641,645-650,652-657
+src/api/tests/migrations/test_fresh_mysql_upgrade.py
+  s_4bbc3bd4ef9e65::t_ba714d01511394 358-406,410-431
+  s_4bbc3bd4ef9e65::t_97092c4e38c1ff 8,407-409
+src/web/src/components/shifu-setting/ShifuSetting.analytics.test.tsx
+  s_4bbc3bd4ef9e65::t_bad14879932e36 494-500,512-518,532-534
+  s_4bbc3bd4ef9e65::t_1fd2db4a962bd7 1679-1683,1706-1708,1711-1714
+  s_4bbc3bd4ef9e65::t_551d1d7dc4b029 1715
+src/i18n/ar-SA/modules/shifu-setting.json
+  s_4bbc3bd4ef9e65::t_a2b3d68e50f381 121-125
+docs/exec-plans/active/course-dictation.md
+  s_4bbc3bd4ef9e65::t_5dc97701a82f4d 13,27-30,39-43,93-97
+src/i18n/en-US/modules/shifu-setting.json
+  s_4bbc3bd4ef9e65::t_a2b3d68e50f381 121-125
+INSTALL_MANUAL.md
+  s_4bbc3bd4ef9e65::t_3141061c027896 495-512
+src/i18n/fr-FR/modules/shifu-setting.json
+  s_4bbc3bd4ef9e65::t_a2b3d68e50f381 121-125
+src/web/src/api/endpoint-definitions.ts
+  s_4bbc3bd4ef9e65::t_3556324381a09c 90
+src/api/migrations/versions/4d717f6a35dc_store_course_dictation_settings.py
+  s_4bbc3bd4ef9e65::t_94ecb88b750337 1-75
+src/api/migrations/versions/98954a1483d0_store_course_dictation_model.py
+  s_43448a5b25ac81::t_d9520d2d2b3cec 1-46
+src/api/tests/service/shifu/test_shifu_draft_info.py
+  s_43448a5b25ac81::t_c06a572be2c5be 1049-1111
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e01600a7f91f41b4519374af0c87b4ac0f53b1eb",
+  "prompts": {},
+  "sessions": {
+    "s_43448a5b25ac81": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29bd9-dcdd-7520-933c-2f21f60fae1f",
+        "model": "unknown"
+      },
+      "human_author": "Ruchen Yang <86947711+LollaFox@users.noreply.github.com>"
+    },
+    "s_4bbc3bd4ef9e65": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a298c4-3d81-76e0-abfd-9d4ecd5259e6",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Ruchen Yang <86947711+LollaFox@users.noreply.github.com>"
+    }
+  }
+}
