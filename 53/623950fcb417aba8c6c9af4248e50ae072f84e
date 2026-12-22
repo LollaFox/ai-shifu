@@ -1,0 +1,61 @@
+src/api/tests/test_dictation_catalog.py
+  s_4bbc3bd4ef9e65::t_b5e4868c0916c3 158-160
+  s_4bbc3bd4ef9e65::t_1182e27b33fed2 1-33,35-58,83-85,89,93-96,98-111
+  s_4bbc3bd4ef9e65::t_f8c48e6838249c 156-157,161-173
+  s_4bbc3bd4ef9e65::t_83ae11553662d4 59-82,90-92,132-134,137-143
+  s_4bbc3bd4ef9e65::t_d7b4e538c19292 86-88
+  s_4bbc3bd4ef9e65::t_8933eb47e1f383 112-131,135-136,144-155
+  s_4bbc3bd4ef9e65::t_c0a1a2503cf959 34,97
+src/api/flaskr/api/dictation/openai.py
+  s_4bbc3bd4ef9e65::t_d7b4e538c19292 159-163,165
+  s_4bbc3bd4ef9e65::t_83ae11553662d4 72-136,148,166
+  s_4bbc3bd4ef9e65::t_c6083082b0cf02 1-71,137-147,149-158,164,167-182
+src/api/tests/test_dictation_openai.py
+  s_4bbc3bd4ef9e65::t_83ae11553662d4 5-209,213,217-228,234-235,238-250
+  s_4bbc3bd4ef9e65::t_198db56c15fe5e 1-4,210-212,214-216,229-233,236-237
+INSTALL_MANUAL.md
+  s_4bbc3bd4ef9e65::t_83ae11553662d4 462-500
+docker/.env.example.full
+  s_4bbc3bd4ef9e65::t_83ae11553662d4 498-589
+src/api/flaskr/service/llm/route.py
+  s_4bbc3bd4ef9e65::t_5f451b15835146 3-4,11,74-80,86
+  s_4bbc3bd4ef9e65::t_83ae11553662d4 81-85
+  s_4bbc3bd4ef9e65::t_36ac3e53733015 18
+  s_4bbc3bd4ef9e65::t_a8d966c42e1b2e 87
+src/api/flaskr/api/llm/model_selection.py
+  s_4bbc3bd4ef9e65::t_36ac3e53733015 8-15,33,39,41-44,47
+docs/exec-plans/active/course-dictation.md
+  s_4bbc3bd4ef9e65::t_83ae11553662d4 1-11,13-36,42-85
+  s_4bbc3bd4ef9e65::t_3304163673b920 12,37-41
+src/api/flaskr/api/dictation/contracts.py
+  s_4bbc3bd4ef9e65::t_83ae11553662d4 45-47
+  s_4bbc3bd4ef9e65::t_06884c2ee68b53 1-44,48-56
+src/api/flaskr/api/dictation/__init__.py
+  s_4bbc3bd4ef9e65::t_83ae11553662d4 12,14,16-23,25,90-111,117,119-146
+  s_4bbc3bd4ef9e65::t_3304163673b920 76-77,112-116
+  s_4bbc3bd4ef9e65::t_3d4adef7e3f6b8 1-11,13,15,24,26-75,78-89,118,147-151
+src/api/flaskr/common/config.py
+  s_4bbc3bd4ef9e65::t_5f451b15835146 17,904-944
+src/api/flaskr/common/numbered_models.py
+  s_4bbc3bd4ef9e65::t_36ac3e53733015 1-55
+docs/exec-plans/index.md
+  s_4bbc3bd4ef9e65::t_de8f5a46f2008f 15
+docs/generated/doc-inventory.md
+  s_4bbc3bd4ef9e65::t_fddabe8c9d66c1 51
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "53623950fcb417aba8c6c9af4248e50ae072f84e",
+  "prompts": {},
+  "sessions": {
+    "s_4bbc3bd4ef9e65": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a298c4-3d81-76e0-abfd-9d4ecd5259e6",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Ruchen Yang <86947711+LollaFox@users.noreply.github.com>"
+    }
+  }
+}
