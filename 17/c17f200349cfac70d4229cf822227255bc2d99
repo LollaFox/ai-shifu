@@ -1,0 +1,29 @@
+src/api/tests/service/shifu/test_import_export_integrity.py
+  s_4bbc3bd4ef9e65::t_6766130837c062 11,14,18,117-279
+  s_4bbc3bd4ef9e65::t_fba7fd98f96498 280-281
+INSTALL_MANUAL.md
+  s_4bbc3bd4ef9e65::t_6766130837c062 549-564
+src/api/tests/service/shifu/test_course_copy.py
+  s_4bbc3bd4ef9e65::t_6766130837c062 24,262-264,330-332,383-385,420-424,648-650,697-701
+  s_4bbc3bd4ef9e65::t_cfd55334fd8605 702
+docs/exec-plans/active/course-dictation.md
+  s_4bbc3bd4ef9e65::t_6766130837c062 15,34-36
+src/api/flaskr/service/shifu/shifu_import_export_funcs.py
+  s_4bbc3bd4ef9e65::t_6766130837c062 9,140-141,230-238,270-273,311-312,349-350
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "17c17f200349cfac70d4229cf822227255bc2d99",
+  "prompts": {},
+  "sessions": {
+    "s_4bbc3bd4ef9e65": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a298c4-3d81-76e0-abfd-9d4ecd5259e6",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Ruchen Yang <86947711+LollaFox@users.noreply.github.com>"
+    }
+  }
+}
