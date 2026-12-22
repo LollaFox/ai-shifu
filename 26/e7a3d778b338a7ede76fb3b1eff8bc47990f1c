@@ -1,0 +1,61 @@
+src/web/src/components/shifu-setting/ShifuSetting.analytics.test.tsx
+  s_4bbc3bd4ef9e65::t_5be6973c9c7b5a 874-876,951-952,1188-1190,1292-1293
+src/web/src/components/shifu-setting/ShifuSetting.tsx
+  s_4bbc3bd4ef9e65::t_ae3dc8d2401e82 288,296,849,1243-1248,1251,1262-1270,1293-1294,1353-1355,1419-1420,1490,1497,2372-2375,2381,2386
+  s_4bbc3bd4ef9e65::t_ad6d2c1f374b9c 1313-1315
+INSTALL_MANUAL.md
+  s_4bbc3bd4ef9e65::t_a2b6bc9ccbc12f 613-621
+  s_4bbc3bd4ef9e65::t_40b1409f04520a 476-480
+src/web/e2e/responsive-admin-controls.spec.ts
+  s_4bbc3bd4ef9e65::t_245d40e4231c11 553-563,602-604,611,637,641-642,646-651
+  s_4bbc3bd4ef9e65::t_ad6d2c1f374b9c 638-640,643-645
+src/api/tests/service/shifu/test_shifu_draft_info.py
+  s_4bbc3bd4ef9e65::t_3c845f81283689 1057-1058,1060,1069-1079,1085,1106-1109
+src/api/flaskr/service/learn/elements/history.py
+  s_4bbc3bd4ef9e65::t_ad6d2c1f374b9c 251-254
+  s_4bbc3bd4ef9e65::t_087ec58031fe39 201
+  s_4bbc3bd4ef9e65::t_b2f8524f758fcc 184-199,250,255-269,271-273
+  s_4bbc3bd4ef9e65::t_ecfed2aa694c1f 200,202-209,270,1011
+src/api/tests/test_dictation_openai.py
+  s_4bbc3bd4ef9e65::t_72df0fb12349b1 45-64
+  s_4bbc3bd4ef9e65::t_b2fee42d227a77 44
+src/api/migrations/versions/4d717f6a35dc_store_course_dictation_settings.py
+  s_4bbc3bd4ef9e65::t_e95003d01ae761 31,60-64
+src/api/flaskr/service/learn/elements/queries.py
+  s_4bbc3bd4ef9e65::t_b4b2367f35743a 42,47
+src/api/flaskr/service/learn/dictation_routes.py
+  s_4bbc3bd4ef9e65::t_ecfed2aa694c1f 20-23,43,107
+src/api/tests/migrations/test_fresh_mysql_upgrade.py
+  s_4bbc3bd4ef9e65::t_ad6d2c1f374b9c 79-86
+  s_4bbc3bd4ef9e65::t_e11234364dfd96 91
+  s_4bbc3bd4ef9e65::t_f1b406f35d8c92 49-76,88-90,92-100,103-104,107-108
+  s_4bbc3bd4ef9e65::t_24796edf737166 4,77-78,87,101-102,105-106
+src/api/flaskr/api/dictation/openai.py
+  s_4bbc3bd4ef9e65::t_d88aa61e461c40 80
+src/api/tests/service/learn/test_repeated_classroom_questions.py
+  s_4bbc3bd4ef9e65::t_c14140d1d7e374 6-7,9,12,14,17,28-29,31,55,60-62,64,69-80,204-205,208-209,212,217
+  s_4bbc3bd4ef9e65::t_087ec58031fe39 27,63,82,190-191
+  s_4bbc3bd4ef9e65::t_ad6d2c1f374b9c 83-89,91-96
+  s_4bbc3bd4ef9e65::t_0602bf8719f94f 66-68,182,189,192-195,206-207,210,218
+  s_4bbc3bd4ef9e65::t_938c0d975458e4 90
+  s_4bbc3bd4ef9e65::t_ecfed2aa694c1f 203
+  s_4bbc3bd4ef9e65::t_3df688f196ea11 81
+src/api/flaskr/service/shifu/shifu_draft_funcs.py
+  s_4bbc3bd4ef9e65::t_0ea880b3453523 653-655
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "26e7a3d778b338a7ede76fb3b1eff8bc47990f1c",
+  "prompts": {},
+  "sessions": {
+    "s_4bbc3bd4ef9e65": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a298c4-3d81-76e0-abfd-9d4ecd5259e6",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Ruchen Yang <86947711+LollaFox@users.noreply.github.com>"
+    }
+  }
+}
