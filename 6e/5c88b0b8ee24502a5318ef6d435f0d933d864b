@@ -1,0 +1,43 @@
+INSTALL_MANUAL.md
+  s_4bbc3bd4ef9e65::t_11c7ba91a25f31 529-547,564-580
+src/api/flaskr/api/dictation/contracts.py
+  s_4bbc3bd4ef9e65::t_09ab329f93b2ee 5,19,51-52
+src/api/tests/service/learn/test_dictation_upload.py
+  s_4bbc3bd4ef9e65::t_5a815eb22003cb 247-252,254-259,317-322,331-338,341-350,641-643,866-872
+  s_4bbc3bd4ef9e65::t_11c7ba91a25f31 453
+  s_4bbc3bd4ef9e65::t_60a237fdec2dc4 29-34,39,42-44,280-281,296-316,323-330,339-340,351-355
+  s_4bbc3bd4ef9e65::t_71a998b77d2fb5 282-295,652,669-670,673-684,686
+  s_4bbc3bd4ef9e65::t_c772df37ddaa1f 22-26,40,218-246,253,260-279
+  s_4bbc3bd4ef9e65::t_002eb243122f87 52,534,536-548,552-553,562-563,576-590,605-607,618,624-640,644-651,653-668,671-672,685,687-691,765-767,864-865
+  s_4bbc3bd4ef9e65::t_95d077d2162152 356-357
+docs/exec-plans/active/course-dictation.md
+  s_4bbc3bd4ef9e65::t_11c7ba91a25f31 17,41-44
+src/api/flaskr/service/metering/api.py
+  s_4bbc3bd4ef9e65::t_8b261adb943d22 9,17
+src/api/flaskr/service/metering/recorder.py
+  s_4bbc3bd4ef9e65::t_206141e1d0c60a 12,115-118,124-127,140-175
+  s_4bbc3bd4ef9e65::t_8b261adb943d22 3,27,35,97-99,119,128-139
+  s_4bbc3bd4ef9e65::t_c710c7c1d0861e 176-177
+src/api/flaskr/service/metering/consts.py
+  s_4bbc3bd4ef9e65::t_8b261adb943d22 10,52-56
+src/api/flaskr/service/learn/dictation.py
+  s_4bbc3bd4ef9e65::t_8b261adb943d22 21-25,140-146,155-162,177-180,182,184,213,218,239
+  s_4bbc3bd4ef9e65::t_252b1f2f94a810 181,183,185-212
+  s_4bbc3bd4ef9e65::t_09ab329f93b2ee 9,176,228-233
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6e5c88b0b8ee24502a5318ef6d435f0d933d864b",
+  "prompts": {},
+  "sessions": {
+    "s_4bbc3bd4ef9e65": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a298c4-3d81-76e0-abfd-9d4ecd5259e6",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Ruchen Yang <86947711+LollaFox@users.noreply.github.com>"
+    }
+  }
+}
