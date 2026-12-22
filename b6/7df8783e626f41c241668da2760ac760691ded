@@ -1,0 +1,51 @@
+src/web/src/app/c/[[...id]]/components/chat/LessonConversation.tsx
+  s_4bbc3bd4ef9e65::t_7356cf4858fb79 838-844
+  s_4bbc3bd4ef9e65::t_f0cb6dda1f98cc 1830-1831,1836
+  s_4bbc3bd4ef9e65::t_e7968d3ac5c021 1832-1835
+src/web/e2e/answer-dictation.spec.ts
+  s_4bbc3bd4ef9e65::t_8e10865ee45c7e 1-31,36-41,43-129,134-135,137-166,170-171,180-181,185-212,214-219,221-226,228-230,232-234,236-245,247-249,251-256
+  s_4bbc3bd4ef9e65::t_7356cf4858fb79 182-184
+  s_4bbc3bd4ef9e65::t_c70ee0721d2cca 32-34,130-131,133,179,213,220,257-263,265-270,272-275,277-281,283-307,309-342,344-355,358-359,361-365,367,369-373,375-385,387,389-393,395,397-400,402-411,413-417,419-428,430-453,455-464,466-473,475-482,484-485,490-492,494-504,506-554
+  s_4bbc3bd4ef9e65::t_3cffc7827acd32 35,42,132,136,167-169,172-178,227,231,235,246,250,264,271,276,282,308,343,356-357,360,366,368,374,386,388,394,396,401,412,418,429,454,465,474,483,486-489,493,505
+src/web/src/components/chat/ContentBlock.tsx
+  s_4bbc3bd4ef9e65::t_f0cb6dda1f98cc 28,51-52,77-78,108,228-246,311-313
+src/web/src/components/follow-up-dictation/LessonAnswerDictation.tsx
+  s_4bbc3bd4ef9e65::t_f0cb6dda1f98cc 1-32,34-160
+  s_4bbc3bd4ef9e65::t_ba023013715af2 33,161-164
+src/web/src/app/c/[[...id]]/components/chat/ListenModeSlideRenderer.tsx
+  s_4bbc3bd4ef9e65::t_f0cb6dda1f98cc 25,1329-1338,2622-2641
+docs/references/frontend-product-analytics.md
+  s_4bbc3bd4ef9e65::t_8e10865ee45c7e 872-895
+src/web/src/components/profile-onboarding/ProfileOnboardingConversation.test.tsx
+  s_4bbc3bd4ef9e65::t_a999d082183e10 59-62
+docs/exec-plans/active/course-dictation.md
+  s_4bbc3bd4ef9e65::t_9cc42e517574cf 19,48-51,82-88
+src/api/tests/service/learn/test_dictation_upload.py
+  s_4bbc3bd4ef9e65::t_223726b8ef36c1 393,401-403,412-415
+src/web/src/__tests__/content-block-pay-interaction.test.tsx
+  s_4bbc3bd4ef9e65::t_8a8f3ebf59aebd 8-11
+src/web/src/app/c/[[...id]]/components/chat/ListenModeSlideRenderer.test.tsx
+  s_4bbc3bd4ef9e65::t_b0cedc19b9b3d1 32-35
+src/web/src/components/chat/ContentBlock.test.tsx
+  s_4bbc3bd4ef9e65::t_d3696f34b796c6 11-14
+src/web/src/components/follow-up-dictation/LessonAnswerDictation.test.tsx
+  s_4bbc3bd4ef9e65::t_9a40db6a507e75 1-252
+src/web/src/components/profile-onboarding/ProfileOnboardingConversation.rewind.test.tsx
+  s_4bbc3bd4ef9e65::t_36bae619e224e2 11-14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b67df8783e626f41c241668da2760ac760691ded",
+  "prompts": {},
+  "sessions": {
+    "s_4bbc3bd4ef9e65": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a298c4-3d81-76e0-abfd-9d4ecd5259e6",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Ruchen Yang <86947711+LollaFox@users.noreply.github.com>"
+    }
+  }
+}
