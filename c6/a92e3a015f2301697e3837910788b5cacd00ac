@@ -1,0 +1,20 @@
+src/api/tests/service/learn/test_live_ask_admission.py
+  s_4bbc3bd4ef9e65::t_423a1cd183cb59 219,221-230,234-239
+  s_4bbc3bd4ef9e65::t_ff1b38f3c99045 220,240
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c6a92e3a015f2301697e3837910788b5cacd00ac",
+  "prompts": {},
+  "sessions": {
+    "s_4bbc3bd4ef9e65": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a298c4-3d81-76e0-abfd-9d4ecd5259e6",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Ruchen Yang <86947711+LollaFox@users.noreply.github.com>"
+    }
+  }
+}
