@@ -1,0 +1,43 @@
+src/api/flaskr/api/dictation/dashscope.py
+  s_4bbc3bd4ef9e65::t_ebbe47fe20d0dc 1-10,18-48,52-53,109-110
+  s_4bbc3bd4ef9e65::t_edd4a3e8160f32 11-17,49-51,54-108
+docker/.env.example.full
+  s_4bbc3bd4ef9e65::t_f8cd0e1cedcfd4 502-505
+INSTALL_MANUAL.md
+  s_4bbc3bd4ef9e65::t_f8cd0e1cedcfd4 480-496
+src/api/tests/test_dictation_dashscope.py
+  s_4bbc3bd4ef9e65::t_094c2a0a0b508f 1-13,15-127
+  s_4bbc3bd4ef9e65::t_35a17d38921523 241,268-269,278-349
+  s_4bbc3bd4ef9e65::t_ca5c0ac0f025d8 14,128-240,242-267,270-277
+src/api/tests/test_dictation_catalog.py
+  s_4bbc3bd4ef9e65::t_35a17d38921523 174-243
+docs/exec-plans/active/course-dictation.md
+  s_4bbc3bd4ef9e65::t_f8cd0e1cedcfd4 14,26-28
+  s_4bbc3bd4ef9e65::t_2efc18883869e5 43-46
+src/api/flaskr/common/config.py
+  s_4bbc3bd4ef9e65::t_f8cd0e1cedcfd4 641-649
+src/api/flaskr/api/dictation/http.py
+  s_4bbc3bd4ef9e65::t_edd4a3e8160f32 8-9,39-51
+  s_4bbc3bd4ef9e65::t_ebbe47fe20d0dc 1-7,10-38
+src/api/flaskr/api/dictation/__init__.py
+  s_4bbc3bd4ef9e65::t_ebbe47fe20d0dc 26,100-103
+src/api/flaskr/api/dictation/openai.py
+  s_4bbc3bd4ef9e65::t_edd4a3e8160f32 22,130
+  s_4bbc3bd4ef9e65::t_ebbe47fe20d0dc 93
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4958e95e820a890755e7978bbcd5ae4c852fb4e7",
+  "prompts": {},
+  "sessions": {
+    "s_4bbc3bd4ef9e65": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a298c4-3d81-76e0-abfd-9d4ecd5259e6",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Ruchen Yang <86947711+LollaFox@users.noreply.github.com>"
+    }
+  }
+}
