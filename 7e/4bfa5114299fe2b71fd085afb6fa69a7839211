@@ -1,0 +1,101 @@
+src/web/src/components/live-ask/LiveVoiceAskControls.tsx
+  s_4bbc3bd4ef9e65::t_02c1d55cd1f874 25,84,147
+src/i18n/th-TH/modules/chat.json
+  s_4bbc3bd4ef9e65::t_fafc88076b3334 18-33
+src/web/src/app/c/[[...id]]/components/chat/use-lesson-conversation.tsx
+  s_4bbc3bd4ef9e65::t_02c1d55cd1f874 340-341,1688,1693-1694
+  s_4bbc3bd4ef9e65::t_18766873965c9f 505-506,512-515,1689-1692
+  s_4bbc3bd4ef9e65::t_908276aa933f78 338,1659,1687,2887-2890,2893-2894
+src/web/src/lib/live-voice-ask.ts
+  s_4bbc3bd4ef9e65::t_18766873965c9f 8
+docs/references/frontend-product-analytics.md
+  s_4bbc3bd4ef9e65::t_ac24c9a1932601 846-871
+src/web/src/api/learning.ts
+  s_4bbc3bd4ef9e65::t_a633c0abcf4b5d 10-34,150,182
+docs/exec-plans/active/course-dictation.md
+  s_4bbc3bd4ef9e65::t_2d55250828e1b8 18,41-43,69-74
+src/web/src/app/c/[[...id]]/components/chat/AskBlock.test.tsx
+  s_4bbc3bd4ef9e65::t_18766873965c9f 46-54,1881-1883,1885-1888,1892-1894,1906-1916,1941-1951,1954-1956,1958-1963,1966-1969,1975-1979,1981-1983,1986-1989,1999-2001,2005-2008,2044-2049,2051-2053,2056-2058,2099-2107,2113-2120,2122-2124,2127-2130,2135-2137,2149-2151,2154
+  s_4bbc3bd4ef9e65::t_5242a4eacf901b 15-16,203,228,1870-1880,1884,1889-1891,1895-1905,1917-1940,1952-1953,1957,1964-1965,1970-1974,1980,1984-1985,1990-1998,2002-2004,2009-2021,2025-2026,2030-2039,2043,2050,2054-2055,2059-2060,2070,2072-2079,2084-2086,2089,2091-2098,2108-2112,2121,2125-2126,2131-2134,2138-2148,2152-2153
+  s_4bbc3bd4ef9e65::t_8d214f1ef19fbc 2022-2024,2027-2029
+  s_4bbc3bd4ef9e65::t_c57659cea55d92 55,2040-2042,2061-2069,2071,2080-2083,2087-2088,2090
+src/web/src/components/follow-up-dictation/use-follow-up-dictation.ts
+  s_4bbc3bd4ef9e65::t_a633c0abcf4b5d 1-9,11-13,15-16,18-22,24-26,32-46,48-51,53-54,56-58,60-93,97-115,120-123,125-127,129-132,136,138-164,166-172,174-185,191,193-201,203-204,206-207,209-210,212-227,231-239,241-242,261-266,268-271,273-288,296-308,310-311
+  s_4bbc3bd4ef9e65::t_18766873965c9f 187-190,243-249
+  s_4bbc3bd4ef9e65::t_67cd25b7e1a089 10,14,17,23,47,55,59,94-96,116-117,124,128,133-135,137,165,173,186,192,202,211,230,250-260,267,272,309
+  s_4bbc3bd4ef9e65::t_908276aa933f78 27-31,52,118-119,205,208,228-229,240,289-295
+src/i18n/es-ES/modules/chat.json
+  s_4bbc3bd4ef9e65::t_fafc88076b3334 18-33
+src/web/src/app/c/[[...id]]/components/chat/AskBlock.tsx
+  s_4bbc3bd4ef9e65::t_18766873965c9f 43-46
+  s_4bbc3bd4ef9e65::t_02c1d55cd1f874 47-48,77,99,574,587,902-941,953-957,969,994-995
+  s_4bbc3bd4ef9e65::t_908276aa933f78 303,307-308,572-573
+src/i18n/fr-FR/modules/chat.json
+  s_4bbc3bd4ef9e65::t_fafc88076b3334 18-33
+src/web/src/components/live-ask/live-voice-ask-audio.ts
+  s_4bbc3bd4ef9e65::t_a633c0abcf4b5d 307-328
+  s_4bbc3bd4ef9e65::t_18766873965c9f 1
+src/web/src/types/chat-ui.ts
+  s_4bbc3bd4ef9e65::t_02c1d55cd1f874 22
+src/i18n/ar-SA/modules/chat.json
+  s_4bbc3bd4ef9e65::t_fafc88076b3334 18-33
+src/i18n/en-US/modules/chat.json
+  s_4bbc3bd4ef9e65::t_fafc88076b3334 18-33
+src/i18n/zh-CN/modules/chat.json
+  s_4bbc3bd4ef9e65::t_fafc88076b3334 18-33
+src/web/public/worklets/live-follow-up-audio.js
+  s_4bbc3bd4ef9e65::t_a633c0abcf4b5d 64-68,94,98-105
+  s_4bbc3bd4ef9e65::t_3f87dbb00f1e73 106
+src/web/src/app/c/[[...id]]/components/chat/ListenModeSlideRenderer.tsx
+  s_4bbc3bd4ef9e65::t_18766873965c9f 2514-2518,2569-2573,2598-2602
+src/i18n/ur-PK/modules/chat.json
+  s_4bbc3bd4ef9e65::t_fafc88076b3334 18-33
+src/web/src/components/follow-up-dictation/dictation-availability.tsx
+  s_4bbc3bd4ef9e65::t_a633c0abcf4b5d 1-22
+src/web/e2e/follow-up-dictation.spec.ts
+  s_4bbc3bd4ef9e65::t_18766873965c9f 38-375
+  s_4bbc3bd4ef9e65::t_b15982799533b5 1-37,376-378
+src/web/src/app/c/[[...id]]/layout.tsx
+  s_4bbc3bd4ef9e65::t_02c1d55cd1f874 15,209,555,685,689-691
+  s_4bbc3bd4ef9e65::t_18766873965c9f 686-688
+src/web/src/components/follow-up-dictation/DictationBar.tsx
+  s_4bbc3bd4ef9e65::t_18766873965c9f 44-47,122-129,146-148,192-197,225-229,232-242
+  s_4bbc3bd4ef9e65::t_67cd25b7e1a089 4,9,26,32,48-49,155-157,189-191,220-224,230-231,243
+  s_4bbc3bd4ef9e65::t_a633c0abcf4b5d 1-3,5-8,10-25,27-30,33-43,50-113,115,118,130,133-139,141-145,149-154,158-188,198-219,244-273
+  s_4bbc3bd4ef9e65::t_6ce5ed48f0807a 31,114,116-117,119-121,131-132,140
+src/i18n/de-DE/modules/chat.json
+  s_4bbc3bd4ef9e65::t_fafc88076b3334 18-33
+src/web/src/components/follow-up-dictation/DictationBar.module.scss
+  s_4bbc3bd4ef9e65::t_a633c0abcf4b5d 1-30,37-41,43-50,52-71,73-165
+  s_4bbc3bd4ef9e65::t_67cd25b7e1a089 31-36,42,51,72
+src/web/src/app/c/[[...id]]/components/chat/use-lesson-conversation.types.ts
+  s_4bbc3bd4ef9e65::t_02c1d55cd1f874 83
+src/web/src/types/i18n-keys.d.ts
+  s_4bbc3bd4ef9e65::t_e16c4ecc888549 1040-1055,3913
+src/web/src/app/c/[[...id]]/components/chat/LessonConversation.tsx
+  s_4bbc3bd4ef9e65::t_18766873965c9f 1614-1618,2006-2011,2013-2014
+  s_4bbc3bd4ef9e65::t_02c1d55cd1f874 41,482,2004-2005,2012,2015-2017
+  s_4bbc3bd4ef9e65::t_97240bc4f34b9f 1450,2018
+src/web/src/api/course.ts
+  s_4bbc3bd4ef9e65::t_02c1d55cd1f874 100
+src/web/src/__tests__/c-preview-layout.test.tsx
+  s_4bbc3bd4ef9e65::t_cc4b841ceb660e 127
+src/web/src/app/c/[[...id]]/layout-profile-onboarding.test.tsx
+  s_4bbc3bd4ef9e65::t_ae738afaf77524 36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7e4bfa5114299fe2b71fd085afb6fa69a7839211",
+  "prompts": {},
+  "sessions": {
+    "s_4bbc3bd4ef9e65": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a298c4-3d81-76e0-abfd-9d4ecd5259e6",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Ruchen Yang <86947711+LollaFox@users.noreply.github.com>"
+    }
+  }
+}
