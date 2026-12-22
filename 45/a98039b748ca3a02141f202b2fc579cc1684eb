@@ -1,0 +1,50 @@
+src/web/e2e/dictation-layout.ts
+  s_4bbc3bd4ef9e65::t_3893b8ef43643b 1-11,13-30,32-57,61-70,72-74,76-91,97-101,103-108,110-115,118-120,123-130
+  s_4bbc3bd4ef9e65::t_04bda1da7b4dcc 31
+  s_4bbc3bd4ef9e65::t_66fe48a034ab4f 58-60,71,75,92-96,102,109,116-117
+  s_4bbc3bd4ef9e65::t_bee2ce04000f95 12,121-122
+src/web/e2e/answer-dictation.spec.ts
+  s_4bbc3bd4ef9e65::t_04bda1da7b4dcc 60
+  s_4bbc3bd4ef9e65::t_3893b8ef43643b 2,597-611
+  s_4bbc3bd4ef9e65::t_aa74b0efc65914 438,440-447,449-470,472-477
+  s_4bbc3bd4ef9e65::t_ac97ebdab01aae 439,448,471
+src/web/src/components/live-ask/live-voice-ask-audio-worklet.test.ts
+  s_4bbc3bd4ef9e65::t_1de2f66cc6b03a 223-234
+src/web/src/app/c/[[...id]]/components/chat/AskBlock.test.tsx
+  s_4bbc3bd4ef9e65::t_1de2f66cc6b03a 1979,1987
+docs/exec-plans/completed/course-dictation.md
+  s_4bbc3bd4ef9e65::t_aa74b0efc65914 68-74,86-87,105
+  s_4bbc3bd4ef9e65::t_66fe48a034ab4f 21,137-140
+src/web/src/components/follow-up-dictation/DictationBar.module.scss
+  s_4bbc3bd4ef9e65::t_cdb9277d6b593a 31-46,81,130,141
+  s_4bbc3bd4ef9e65::t_c10965e6bf58fb 137,139-140,142-147
+src/web/e2e/follow-up-dictation.spec.ts
+  s_4bbc3bd4ef9e65::t_aa74b0efc65914 282-284,296-297
+  s_4bbc3bd4ef9e65::t_3893b8ef43643b 2,202-205,378-390
+  s_4bbc3bd4ef9e65::t_04bda1da7b4dcc 52
+src/web/src/components/follow-up-dictation/use-follow-up-dictation.ts
+  s_4bbc3bd4ef9e65::t_1de2f66cc6b03a 18,100-105,111-127,137-140,142,274
+  s_4bbc3bd4ef9e65::t_d70a49e7502ff9 141
+src/web/src/components/live-ask/live-voice-ask-audio.ts
+  s_4bbc3bd4ef9e65::t_1de2f66cc6b03a 210,216
+src/web/src/components/follow-up-dictation/DictationBar.tsx
+  s_4bbc3bd4ef9e65::t_66fe48a034ab4f 146-147
+  s_4bbc3bd4ef9e65::t_1de2f66cc6b03a 8,93,142-143,178
+  s_4bbc3bd4ef9e65::t_34db663c324f15 145,179-184
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "45a98039b748ca3a02141f202b2fc579cc1684eb",
+  "prompts": {},
+  "sessions": {
+    "s_4bbc3bd4ef9e65": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a298c4-3d81-76e0-abfd-9d4ecd5259e6",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Ruchen Yang <86947711+LollaFox@users.noreply.github.com>"
+    }
+  }
+}
