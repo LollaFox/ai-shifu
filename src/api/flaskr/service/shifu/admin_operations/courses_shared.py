@@ -6,10 +6,8 @@ Split mechanically out of the former giant module (backend overhaul B5).
 from __future__ import annotations
 
 import re
-from datetime import datetime
 from typing import TYPE_CHECKING
 
-from flask import current_app
 from flaskr.dao import db
 from flaskr.service.common.models import (
     raise_error,
@@ -37,7 +35,7 @@ from flaskr.service.user.models import (
 from flaskr.service.user.models import (
     UserInfo as UserEntity,
 )
-from flaskr.util.datetime import NAIVE_DATETIME_MIN, to_naive_utc
+from flaskr.util.datetime import NAIVE_DATETIME_MIN
 from sqlalchemy import case, or_
 
 COURSE_STATUS_PUBLISHED = "published"
@@ -177,6 +175,7 @@ from flaskr.service.shifu.admin_shared import (  # noqa: E402, F401
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
+    from datetime import datetime
     from decimal import Decimal
 
     from sqlalchemy.sql.elements import ColumnElement
@@ -291,33 +290,6 @@ def _format_decimal(value: Decimal | None) -> str:
     if normalized.endswith(".00"):
         return normalized[:-3]
     return normalized
-
-
-def _coerce_operator_datetime(value: object) -> datetime | None:
-    if value is None:
-        return None
-    if isinstance(value, datetime):
-        return to_naive_utc(value)
-    if isinstance(value, str):
-        normalized = value.strip()
-        if not normalized:
-            return None
-        if normalized.endswith("Z"):
-            normalized = f"{normalized[:-1]}+00:00"
-        try:
-            parsed = datetime.fromisoformat(normalized)
-        except ValueError:
-            current_app.logger.warning(
-                "Failed to parse operator datetime value '%s'",
-                value,
-            )
-            return None
-        return to_naive_utc(parsed)
-    current_app.logger.warning(
-        "Unexpected operator datetime value type '%s'",
-        type(value).__name__,
-    )
-    return None
 
 
 def _format_average_score(value: Decimal | None) -> str:

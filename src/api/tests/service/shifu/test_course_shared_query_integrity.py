@@ -8,6 +8,7 @@ import pytest
 from flaskr.dao import db
 from flaskr.service.common.models import AppError
 from flaskr.service.shifu.admin_operations import courses_shared as shared
+from flaskr.service.shifu.admin_operations.shared import coerce_operator_datetime
 from flaskr.service.shifu.models import (
     DraftOutlineItem,
     DraftShifu,
@@ -279,7 +280,7 @@ def test_operator_timestamps_are_utc_naive_before_database_filtering(
     app: object, value: object, expected: datetime | None
 ) -> None:
     with app.app_context():
-        assert shared._coerce_operator_datetime(value) == expected
+        assert coerce_operator_datetime(value) == expected
 
 
 @pytest.mark.parametrize(

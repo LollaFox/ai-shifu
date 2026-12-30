@@ -233,6 +233,10 @@ Contributors have one place to check the required commit title and body format.
 - `python scripts/check_naive_utc.py` rejects `replace(tzinfo=None)` under
   `src/api/flaskr/` outside `to_naive_utc()`. That call keeps the wall clock
   and drops the offset.
+- `python scripts/check_operator_datetime_coerce.py` rejects a second
+  operator datetime coerce helper under `src/api/flaskr/`. Import
+  `coerce_operator_datetime()` from
+  `flaskr.service.shifu.admin_operations.shared`.
 - `lefthook run pre-commit --all-files` is the repository-wide verification
   gate before a commit-sized change lands.
 
