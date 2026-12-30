@@ -105,6 +105,11 @@ jobs:
           python scripts/check_naive_utc.py
           python -m unittest discover -s scripts -p 'test_check_naive_utc.py'
 
+      - name: Reject a copied operator datetime helper
+        run: |
+          python scripts/check_operator_datetime_coerce.py
+          python -m unittest discover -s scripts -p 'test_check_operator_datetime_coerce.py'
+
       - name: Verify translation parity
         run: python scripts/check_translations.py
 

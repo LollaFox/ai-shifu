@@ -28,7 +28,6 @@ from flaskr.service.shifu.admin_dtos_courses import (
 from flaskr.service.shifu.admin_operations.courses_shared import (
     COURSE_USER_LIST_MAX_PAGE_SIZE,
     _build_course_order_amount_expr,
-    _coerce_operator_datetime,
     _format_decimal,
     _load_operator_course_outline_items,
     _load_operator_user_last_login_map,
@@ -36,6 +35,7 @@ from flaskr.service.shifu.admin_operations.courses_shared import (
     _resolve_course_user_role,
     _resolve_visible_leaf_outline_bids,
 )
+from flaskr.service.shifu.admin_operations.shared import coerce_operator_datetime
 from flaskr.service.shifu.models import (
     AiCourseAuth,
 )
@@ -191,7 +191,7 @@ def _load_course_user_joined_at_map(
     def _merge_rows(rows: Sequence[tuple[str, object]]) -> None:
         for user_bid, joined_at in rows:
             normalized_user_bid = str(user_bid or "").strip()
-            normalized_joined_at = _coerce_operator_datetime(joined_at)
+            normalized_joined_at = coerce_operator_datetime(joined_at)
             if not normalized_user_bid or normalized_joined_at is None:
                 continue
             current = joined_at_map.get(normalized_user_bid)
@@ -243,7 +243,7 @@ def _load_course_user_joined_at_map(
     )
 
     normalized_creator_user_bid = str(creator_user_bid or "").strip()
-    normalized_course_created_at = _coerce_operator_datetime(course_created_at)
+    normalized_course_created_at = coerce_operator_datetime(course_created_at)
     if normalized_creator_user_bid and normalized_course_created_at:
         current = joined_at_map.get(normalized_creator_user_bid)
         if current is None or normalized_course_created_at < current:

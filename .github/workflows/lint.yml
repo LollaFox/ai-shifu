@@ -150,6 +150,7 @@ jobs:
           ruff check .
           ruff format --check .
           python3 scripts/check_naive_utc.py
+          python3 scripts/check_operator_datetime_coerce.py
           python3 scripts/check_ruff_policies.py
           python3 scripts/check_backend_hardcoded_cn.py
           python3 scripts/check_utc_iso_serialization.py

@@ -78,6 +78,10 @@ pre-commit:
       glob: "{scripts/check_naive_utc.py,scripts/test_check_naive_utc.py,src/api/flaskr/**/*.py}"
       run: python3 scripts/check_naive_utc.py
 
+    check-operator-datetime-coerce:
+      glob: "{scripts/check_operator_datetime_coerce.py,scripts/test_check_operator_datetime_coerce.py,src/api/flaskr/**/*.py}"
+      run: python3 scripts/check_operator_datetime_coerce.py
+
     # --- Frontend (web local tooling) ---------------------------------------
     prettier-web:
       glob: "src/web/**/*.{js,jsx,ts,tsx,mjs,cjs,css,scss,md,mdx,json}"

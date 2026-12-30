@@ -51,9 +51,7 @@ from flaskr.service.shifu.admin_operations.courses_detail import (
     get_operator_course_chapter_detail,
     get_operator_course_detail,
 )
-from flaskr.service.shifu.admin_operations.courses_shared import (
-    _coerce_operator_datetime,
-)
+from flaskr.service.shifu.admin_operations.shared import coerce_operator_datetime
 from flaskr.service.shifu.consts import (
     BLOCK_TYPE_CONTENT_VALUE,
     BLOCK_TYPE_MDANSWER_VALUE,
@@ -833,7 +831,7 @@ def test_coerce_operator_datetime_normalizes_to_naive_utc(
     app: object, value: object, expected: datetime
 ) -> None:
     with app.app_context():
-        assert _coerce_operator_datetime(value) == expected
+        assert coerce_operator_datetime(value) == expected
 
 
 def test_admin_operation_course_detail_route_returns_latest_detail(
