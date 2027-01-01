@@ -70,8 +70,12 @@ const MinimalTreeItemComponent = React.forwardRef<
   const chapterName = lesson?.name || '';
   const shouldShowMeta = showChapter || showLessonSettings;
   const renderLessonBadges = () => {
-    const badges: Array<{ icon: string; label: string; className?: string }> =
-      [];
+    const badges: Array<{
+      icon: string;
+      label: string;
+      className?: string;
+      decorative?: boolean;
+    }> = [];
     const lessonType =
       (lesson?.type as LearningPermission | undefined) ??
       LEARNING_PERMISSION.TRIAL;
@@ -98,6 +102,7 @@ const MinimalTreeItemComponent = React.forwardRef<
         icon: normalIcon.src,
         label: t('module.chapterSetting.paid'),
         className: 'opacity-50',
+        decorative: true,
       });
     }
     if (!badges.length) {
@@ -105,18 +110,21 @@ const MinimalTreeItemComponent = React.forwardRef<
     }
     return (
       <TooltipProvider delayDuration={200}>
-        {badges.map(({ icon, label, className = '' }) => (
+        {badges.map(({ icon, label, className = '', decorative = false }) => (
           <Tooltip key={`${label}-${icon}`}>
             <TooltipTrigger asChild>
               <span className={cn('outline-tree_badge', className)}>
                 <img
                   src={icon}
-                  alt={label}
+                  alt={decorative ? '' : label}
+                  aria-hidden={decorative ? true : undefined}
                 />
+                {decorative ? <span className='sr-only'>{label}</span> : null}
               </span>
             </TooltipTrigger>
             <TooltipContent
               side='top'
+              aria-hidden={decorative ? true : undefined}
               className='bg-[#0A0A0A] text-white border-transparent text-xs'
             >
               {label}

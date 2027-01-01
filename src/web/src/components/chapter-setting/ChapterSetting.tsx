@@ -388,7 +388,8 @@ const ChapterSettingsDialog = ({
                       <Image
                         className='ml-2 mr-1'
                         src={normalIcon}
-                        alt={t('module.chapterSetting.paid')}
+                        alt=''
+                        aria-hidden
                         width={16}
                         height={16}
                       />

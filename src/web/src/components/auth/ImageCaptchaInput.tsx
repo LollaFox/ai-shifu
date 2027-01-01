@@ -81,7 +81,8 @@ export function ImageCaptchaInput({
             <Image
               data-testid='captcha-image'
               src={image}
-              alt={t('module.auth.captcha')}
+              alt=''
+              aria-hidden
               width={144}
               height={40}
               unoptimized

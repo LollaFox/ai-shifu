@@ -31,6 +31,63 @@ jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
+it('keeps a paid lesson status available once while the badge image stays decorative', async () => {
+  const paidLesson = {
+    id: 'paid-1',
+    bid: 'paid-1',
+    depth: 1,
+    name: 'Paid lesson',
+    type: 'normal',
+  };
+  const guestLesson = {
+    id: 'guest-1',
+    bid: 'guest-1',
+    depth: 1,
+    name: 'Guest lesson',
+    type: 'guest',
+  };
+  function row(item: typeof paidLesson) {
+    return (
+      <MinimalTreeItem
+        item={item}
+        parent={null}
+        depth={1}
+        indentationWidth={16}
+        isLast
+        isOver={false}
+        isOverParent={false}
+      />
+    );
+  }
+
+  render(
+    <ShifuProvider>
+      <ul>
+        {row(paidLesson)}
+        {row(guestLesson)}
+      </ul>
+    </ShifuProvider>,
+  );
+
+  const paidStatus = screen.getByText('module.chapterSetting.paid');
+  expect(paidStatus).toHaveClass('sr-only');
+  const paidImage = paidStatus.parentElement?.querySelector('img');
+  expect(paidImage).toHaveAttribute('alt', '');
+  expect(paidImage).toHaveAttribute('aria-hidden', 'true');
+  expect(
+    screen.queryByRole('img', { name: 'module.chapterSetting.paid' }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.getByAltText('module.chapterSetting.guest'),
+  ).toBeInTheDocument();
+
+  fireEvent.focus(paidStatus.parentElement as HTMLElement);
+  const paidTooltip = await screen.findByRole('tooltip', { hidden: true });
+  expect(paidTooltip.closest('[aria-hidden="true"]')).not.toBeNull();
+  expect(paidStatus.closest('[aria-hidden="true"]')).toBeNull();
+  expect(paidTooltip).toHaveTextContent('module.chapterSetting.paid');
+});
+
 it('retries a failed selected lesson without saving and stops retrying after recovery', async () => {
   const consoleError = jest
     .spyOn(console, 'error')

@@ -22,6 +22,7 @@ export const LogoWithText = ({ direction, size = 64 }) => {
   const logoWideUrl = useEnvStore(state => state.logoWideUrl);
   const logoSquareUrl = useEnvStore(state => state.logoSquareUrl);
   const homeUrl = useEnvStore(state => state.homeUrl);
+  const logoAlt = t('common.core.logo');
   const wideLogoSrc: string | StaticImageData = useMemo(() => {
     return resolveWideLogoSource(logoWideUrl, logoHorizontal);
   }, [logoHorizontal, logoWideUrl]);
@@ -66,7 +67,8 @@ export const LogoWithText = ({ direction, size = 64 }) => {
         >
           <Image
             src={wideLogoSrc}
-            alt={t('common.core.logo')}
+            alt={isRow ? logoAlt : ''}
+            aria-hidden={isRow ? undefined : true}
             width={wideWidth}
             height={size}
             style={{
@@ -82,7 +84,8 @@ export const LogoWithText = ({ direction, size = 64 }) => {
           />
           <Image
             src={squareLogoSrc}
-            alt={t('common.core.logo')}
+            alt={isRow ? '' : logoAlt}
+            aria-hidden={isRow ? true : undefined}
             width={size}
             height={size}
             style={{

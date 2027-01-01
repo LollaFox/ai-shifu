@@ -462,7 +462,8 @@ function BillingLogoPreview({ data }: { data?: BillingCustomization }) {
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={logo.url}
-              alt={logo.label}
+              alt=''
+              aria-hidden='true'
               className='max-h-full max-w-full object-contain'
             />
           </button>
@@ -498,7 +499,8 @@ function BillingLogoPreview({ data }: { data?: BillingCustomization }) {
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={activeLogo.url}
-                alt={activeLogo.label}
+                alt=''
+                aria-hidden='true'
                 className='max-h-[440px] max-w-full object-contain'
               />
             </div>

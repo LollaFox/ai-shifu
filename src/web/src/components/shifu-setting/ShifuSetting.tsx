@@ -2032,7 +2032,8 @@ export default function ShifuSettingDialog({
                       <div className='relative w-24 h-24 bg-gray-100 rounded-lg overflow-hidden'>
                         <img
                           src={uploadedImageUrl}
-                          alt={t('module.shifuSetting.shifuAvatar')}
+                          alt=''
+                          aria-hidden='true'
                           className='w-full h-full object-cover'
                         />
                         <button
