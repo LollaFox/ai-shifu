@@ -1890,10 +1890,8 @@ def stream_generated_block_audio(
         if not generated_block:
             raise_error("server.learn.generatedBlockNotFound")
 
-        from flaskr.service.learn.agent.lesson_entry import (
-            require_requested_lesson_access,
-        )
         from flaskr.service.learn.agent.session_store import load_lesson_attempt_source
+        from flaskr.service.learn.lesson_access import require_requested_lesson_access
         from flaskr.service.learn.preview_permissions import (
             require_shifu_preview_permission,
         )

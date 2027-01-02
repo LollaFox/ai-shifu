@@ -1,4 +1,5 @@
 import React from 'react';
+import Decimal from 'decimal.js';
 import AdminTooltipText from '@/app/admin/components/AdminTooltipText';
 import {
   ADMIN_TABLE_HEADER_CELL_CENTER_CLASS,
@@ -512,9 +513,11 @@ export const createPackageCampaignFormFromDetail = (
         discount_percent: product.campaign_discount_percent
           ? String(product.campaign_discount_percent)
           : '',
-        bonus_credit_amount: product.campaign_bonus_credit_amount
-          ? String(product.campaign_bonus_credit_amount)
-          : '',
+        bonus_credit_amount:
+          product.campaign_bonus_credit_amount_text ??
+          (product.campaign_bonus_credit_amount
+            ? new Decimal(product.campaign_bonus_credit_amount).toFixed()
+            : ''),
       } satisfies PackageCampaignProductRuleFormState,
     ]),
   );
@@ -679,9 +682,6 @@ export const buildPackageCampaignProductsPayload = (
       const discountPercent = parsePositiveCampaignNumberInput(
         productRule.discount_percent,
       );
-      const bonusCreditAmount = parsePositiveCampaignNumberInput(
-        productRule.bonus_credit_amount,
-      );
       if (form.benefit_type === 'discount') {
         const resolvedDiscountType = form.discount_type || 'fixed';
         return {
@@ -706,7 +706,7 @@ export const buildPackageCampaignProductsPayload = (
         discount_type: '',
         campaign_price_amount: 0,
         discount_percent: '',
-        bonus_credit_amount: String(bonusCreditAmount || ''),
+        bonus_credit_amount: productRule.bonus_credit_amount.trim(),
       };
     })
     .filter((item): item is NonNullable<typeof item> => item !== null);
